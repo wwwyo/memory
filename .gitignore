@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.wrangler/
+worker-configuration.d.ts
+*.tsbuildinfo
+
+# Secrets (the owner sets the values; the template is .dev.vars.example)
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+.env.*
+
+# Machine-specific or private
+*.local.*
+.DS_Store

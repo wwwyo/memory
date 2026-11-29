@@ -1,0 +1,5 @@
+saveExact: true
+minimumReleaseAge: 10080
+allowBuilds:
+  esbuild: true
+  workerd: true

@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "seahorse",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // No public URL yet. The owner picks the domain and adds a route when deploying
+  // (README.md, "Deploying"). workers.dev and preview URLs stay closed.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // One Durable Object per owner holds every record and memory in its SQLite storage.
+  "durable_objects": {
+    "bindings": [{ "name": "MEMORY_VAULT", "class_name": "MemoryVault" }]
+  },
+
+  // Append only. Never rewrite or reorder a deployed entry: that loses stored memories.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MemoryVault"] }],
+
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,7 @@
+# Secrets the Worker reads in local development (`pnpm dev`).
+# cp .dev.vars.example .dev.vars and fill in the value. .dev.vars is gitignored.
+# In production set it with: pnpm exec wrangler secret put SEAHORSE_TOKEN
+
+# Bearer token every MCP client sends as `Authorization: Bearer <token>`.
+# Generate one with: openssl rand -base64 32
+SEAHORSE_TOKEN=
