@@ -8,7 +8,7 @@ import { DEFAULT_RECALL_LIMIT } from '../memory/sql-store.ts';
 export const SERVER_INSTRUCTIONS = [
   'seahorse is a long-term memory shared by every AI the owner uses.',
   'Call recall before answering anything that may depend on what the owner said before, and tell the owner where a recalled memory came from (the sources).',
-  'Call remember with the owner\'s words exactly as spoken, in the language they were spoken in. Do not translate or summarise.',
+  "Call remember with the owner's words exactly as spoken, in the language they were spoken in. Do not translate or summarise.",
   'When the owner corrects or changes something, recall first and pass the outdated memory ids as supersedes. That is how memories are forgotten; there is no delete.',
 ].join(' ');
 
@@ -60,7 +60,13 @@ export function buildServer(store: MemoryStore): McpServer {
         'Find what the owner said that relates to the query. Each memory comes with the original records it rests on (sources): check the memory against them and tell the owner where it came from. Recalling a memory strengthens it.',
       inputSchema: {
         query: z.string().min(1).max(2_000).describe('What to look for, in any language.'),
-        limit: z.number().int().min(1).max(50).optional().describe(`At most this many. Default ${DEFAULT_RECALL_LIMIT}.`),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe(`At most this many. Default ${DEFAULT_RECALL_LIMIT}.`),
       },
     },
     async (input) => json(await store.recall(input)),

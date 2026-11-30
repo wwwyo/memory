@@ -1,6 +1,15 @@
 // The one implementation of MemoryStore. It speaks plain SQLite through a tiny `Sql` interface, so the
 // same code runs inside the Durable Object (vault.ts) and against node:sqlite in tests.
-import type { Memory, MemoryRecord, MemoryStore, RecallHit, RecallInput, RememberInput, RememberResult, Source } from './model.ts';
+import type {
+  Memory,
+  MemoryRecord,
+  MemoryStore,
+  RecallHit,
+  RecallInput,
+  RememberInput,
+  RememberResult,
+  Source,
+} from './model.ts';
 import { relevance } from './relevance.ts';
 import { strength } from './strength.ts';
 

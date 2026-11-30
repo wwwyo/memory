@@ -1,8 +1,15 @@
-# seahorse
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/logo/seahorse-logo-dark.svg">
+    <img src="../assets/logo/seahorse-logo.svg" alt="seahorse" height="56">
+  </picture>
+</h1>
 
-[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) · [English](../README.md)
+[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE) · [English](../README.md)
 
 使っているすべての AI に共通の、長く持つ記憶。ひとつの AI に一度話せば、ほかの AI も元の言葉と出どころつきで知っている。
+
+英語版の [README](../README.md) が正本で、これはその日本語訳。
 
 > **状態: 雛形。** MCP のツールが 2 つ、持ち主は 1 人、未デプロイ。アカウント・記憶の固め直し・意味での検索はまだ無い。
 
@@ -38,6 +45,7 @@ mise install
 pnpm install
 cp .dev.vars.example .dev.vars   # SEAHORSE_TOKEN を入れる
 pnpm dev                         # http://localhost:8787/mcp
+pnpm check                       # Biome の lint と format の検査。pnpm format で直す
 pnpm typecheck && pnpm test && pnpm build
 ```
 
@@ -53,3 +61,7 @@ pnpm typecheck && pnpm test && pnpm build
 | 秘密 | 置き場所 | 用途 |
 | --- | --- | --- |
 | `SEAHORSE_TOKEN` | 手元は `.dev.vars`、本番は `wrangler secret put` | MCP client が送る bearer token。未設定ならすべて断る。 |
+
+## ライセンス
+
+[MIT](../LICENSE)。ロゴのワードマークは [Inter](https://github.com/rsms/inter) の字形をアウトライン化したもので、[SIL Open Font License](../assets/logo/OFL-Inter.txt) に従う。
