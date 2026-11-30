@@ -55,7 +55,7 @@ test('remember then recall over MCP returns the sources', async () => {
       arguments: {
         text: '12/01 は区役所に行く',
         speaker: 'owner',
-        source: { kind: 'voice', client: 'jarvis' },
+        source: { kind: 'voice', client: 'claude-code' },
         lang: 'ja',
       },
     }),

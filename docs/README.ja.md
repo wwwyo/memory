@@ -30,13 +30,13 @@ seahorse は `POST /mcp` の remote MCP server（Streamable HTTP、stateless）�
 | `remember` | 話したとおりの言葉を、話した人と出どころつきで残す。`supersedes` で古い記憶を上書きする。 |
 | `recall` | 合う記憶を強い順に、元の記録（`sources`）つきで返す。思い出すと記憶は強まる。 |
 
-[Jarvis](https://github.com/wwwyo/jarvish)（Flue）からは、ほかの MCP server と同じようにつなぐ。たとえば jarvish の記憶の差し込み口で:
+ほかの MCP server と同じようにつなぐ。たとえば [Flue](https://github.com/withastro/flue) の agent からは:
 
 ```ts
 useMcpConnection({ name: 'seahorse', url: 'https://<your-seahorse-host>/mcp', auth: env.SEAHORSE_TOKEN });
 ```
 
-seahorse は Jarvis に依存しない。MCP client なら何でもつながる。
+seahorse は特定の client に依存しない。MCP client なら何でもつながる。
 
 ## 開発
 
@@ -56,7 +56,7 @@ pnpm typecheck && pnpm test && pnpm build
 1. ホスト名を決め、`wrangler.jsonc` に `"routes": [{ "pattern": "<host>", "custom_domain": true }]` を足す。
 2. `pnpm exec wrangler secret put SEAHORSE_TOKEN`（値は `openssl rand -base64 32` などで作る）。
 3. `pnpm exec wrangler deploy`。
-4. 同じ token を各 MCP client に渡す（例: Jarvis の secret `SEAHORSE_TOKEN`）。
+4. 同じ token を各 MCP client に渡す（例: その client の secret `SEAHORSE_TOKEN`）。
 
 | 秘密 | 置き場所 | 用途 |
 | --- | --- | --- |

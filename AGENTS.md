@@ -1,6 +1,6 @@
 # seahorse
 
-A long-term memory shared by every AI one person uses, served as a remote MCP server on Cloudflare Workers. It is meant to be sold on its own, so it must not depend on Jarvis ([wwwyo/jarvish](https://github.com/wwwyo/jarvish)); Jarvis is one client among many. How it works and where secrets go: [README.md](README.md).
+A long-term memory shared by every AI one person uses, served as a remote MCP server on Cloudflare Workers. It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
 
 ## Story
 
@@ -53,7 +53,8 @@ pnpm build                       # wrangler deploy --dry-run
 ## Rules
 
 - **Keep the memory rules intact.** They live in `src/memory/model.ts`: keep everything forever, forget only by overwriting (no delete tool), strength by one branchless formula, every memory points to its original records, never translate. A change to any of them is a product decision for the owner, not a refactor.
-- **No dependency on Jarvis.** Nothing Jarvis-specific in code, tool names or descriptions.
+- **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to any particular client, other repositories, or business matters; those may point here, never the other way.
+- **No dependency on any one client.** Nothing client-specific in code, tool names or descriptions.
 - **No UI.** Clients reach memory only through MCP.
 - **Never handle secret values.** Only names and places (`.dev.vars`, `wrangler secret`).
 - **Deploys, domains and Cloudflare resources are created by the owner.** Agents write the steps.

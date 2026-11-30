@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { DAY, storeWithClock } from './helpers.ts';
 
-const owner = { speaker: 'owner', source: { kind: 'chat' as const, client: 'jarvis', conversationId: 'main' } };
+const owner = { speaker: 'owner', source: { kind: 'chat' as const, client: 'claude-code', conversationId: 'main' } };
 
 test('recall returns the memory with the original record it came from', async () => {
   const { store } = storeWithClock();

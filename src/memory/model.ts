@@ -13,7 +13,7 @@
 export interface Source {
   /** How it was captured: typed chat, always-on voice, or the result of a tool call. */
   kind: 'chat' | 'voice' | 'tool';
-  /** The client that sent it, e.g. "jarvis" or "claude-code". */
+  /** The client that sent it, e.g. "claude-code". */
   client: string;
   /** The client's own id for the conversation, if it has one. */
   conversationId?: string;
