@@ -14,6 +14,8 @@ const OWNER = 'owner';
 export default {
   fetch(request, env) {
     const secrets = env as Env & Secrets;
-    return handleRequest(request, secrets.SEAHORSE_TOKEN, () => env.MEMORY_VAULT.get(env.MEMORY_VAULT.idFromName(OWNER)));
+    return handleRequest(request, secrets.SEAHORSE_TOKEN, () =>
+      env.MEMORY_VAULT.get(env.MEMORY_VAULT.idFromName(OWNER)),
+    );
   },
 } satisfies ExportedHandler<Env>;

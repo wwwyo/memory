@@ -9,7 +9,8 @@ export class MemoryVault extends DurableObject<Env> implements MemoryStore {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.store = new SqlMemoryStore({
-      exec: (query, ...bindings) => ctx.storage.sql.exec(query, ...bindings).toArray() as Record<string, string | number | null>[],
+      exec: (query, ...bindings) =>
+        ctx.storage.sql.exec(query, ...bindings).toArray() as Record<string, string | number | null>[],
     });
   }
 

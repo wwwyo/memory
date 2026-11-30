@@ -8,7 +8,7 @@ export async function isAuthorized(header: string | null, expected: string | und
   if (!expected) return false;
   if (!header) return false;
   const m = /^Bearer\s+(.+)$/i.exec(header.trim());
-  if (!m || !m[1]) return false;
+  if (!m?.[1]) return false;
   // Hash both sides first so a length difference cannot return early.
   const [a, b] = await Promise.all([
     crypto.subtle.digest('SHA-256', encoder.encode(m[1])),

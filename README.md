@@ -1,6 +1,11 @@
-# seahorse
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/seahorse-logo-dark.svg">
+    <img src="assets/logo/seahorse-logo.svg" alt="seahorse" height="56">
+  </picture>
+</h1>
 
-[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) · [日本語](docs/README.ja.md)
+[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [日本語](docs/README.ja.md)
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
@@ -38,6 +43,7 @@ mise install
 pnpm install
 cp .dev.vars.example .dev.vars   # set SEAHORSE_TOKEN
 pnpm dev                         # http://localhost:8787/mcp
+pnpm check                       # Biome lint + format check; pnpm format writes fixes
 pnpm typecheck && pnpm test && pnpm build
 ```
 
@@ -53,3 +59,7 @@ Not done yet; the owner does it from their machine.
 | Secret | Where | Purpose |
 | --- | --- | --- |
 | `SEAHORSE_TOKEN` | `.dev.vars` locally, `wrangler secret put` in production | Bearer token MCP clients send. Unset means every request is refused. |
+
+## License
+
+[MIT](LICENSE). The logo's wordmark is outlined from [Inter](https://github.com/rsms/inter) under the [SIL Open Font License](assets/logo/OFL-Inter.txt).

@@ -12,7 +12,13 @@ test('recall returns the memory with the original record it came from', async ()
   expect(hit?.memoryId).toBe(memoryId);
   expect(hit?.content).toBe('猫の名前はモチ');
   expect(hit?.sources).toEqual([
-    expect.objectContaining({ id: recordId, text: '猫の名前はモチ', lang: 'ja', speaker: 'owner', source: owner.source }),
+    expect.objectContaining({
+      id: recordId,
+      text: '猫の名前はモチ',
+      lang: 'ja',
+      speaker: 'owner',
+      source: owner.source,
+    }),
   ]);
 });
 
@@ -48,7 +54,7 @@ test('a memory that has been recalled outranks one that has faded', async () => 
 
   const hits = await store.recall({ query: 'seahorse' });
   expect(hits.map((h) => h.memoryId)).toEqual([used.memoryId, unused.memoryId]);
-  expect(hits[0]!.strength).toBeGreaterThan(hits[1]!.strength);
+  expect(hits[0]?.strength ?? 0).toBeGreaterThan(hits[1]?.strength ?? 0);
 });
 
 test('respects the limit and ignores memories that do not match', async () => {
