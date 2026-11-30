@@ -1,4 +1,4 @@
-// The only way in: an MCP server with two tools. Any AI client (Jarvis, Claude, others) connects the same way.
+// The only way in: an MCP server with two tools. Every AI client connects the same way.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -41,7 +41,7 @@ export function buildServer(store: MemoryStore): McpServer {
         speaker: z.string().min(1).max(200).describe('Who said it, e.g. "owner" or "assistant".'),
         source: z.object({
           kind: z.enum(['chat', 'voice', 'tool']).describe('How it was captured.'),
-          client: z.string().min(1).max(200).describe('Your client name, e.g. "jarvis".'),
+          client: z.string().min(1).max(200).describe('Your client name, e.g. "claude-code".'),
           conversationId: z.string().max(200).optional(),
         }),
         lang: z.string().max(35).optional().describe('BCP 47 tag of the spoken language, if known.'),
