@@ -28,13 +28,13 @@ seahorse is a remote MCP server (Streamable HTTP, stateless) at `POST /mcp`, beh
 | `remember` | Keeps the words as spoken, with speaker and source. `supersedes` overwrites older memories. |
 | `recall` | Returns matching memories, strongest first, each with its original records (`sources`). Recalling strengthens a memory. |
 
-Mount it like any other MCP server. For example, from a [Flue](https://github.com/withastro/flue) agent:
+Mount it like any other MCP server: give the client the URL and the bearer token. In a client that takes a URL and headers, for example:
 
-```ts
-useMcpConnection({ name: 'seahorse', url: 'https://<your-seahorse-host>/mcp', auth: env.SEAHORSE_TOKEN });
+```json
+{ "url": "https://<your-seahorse-host>/mcp", "headers": { "Authorization": "Bearer <SEAHORSE_TOKEN>" } }
 ```
 
-seahorse does not depend on any one client; any MCP client works.
+seahorse does not depend on any one client; any MCP client that speaks Streamable HTTP and can send a bearer token works.
 
 ## Develop
 

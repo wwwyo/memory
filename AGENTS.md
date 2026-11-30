@@ -1,6 +1,6 @@
 # seahorse
 
-A long-term memory shared by every AI one person uses, served as a remote MCP server on Cloudflare Workers. It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
+A long-term memory shared by every AI one person uses, served as a remote MCP server on Cloudflare Workers. It is meant to be sold on its own, so it must not depend on any one client; every MCP client that speaks Streamable HTTP connects the same way. How it works and where secrets go: [README.md](README.md).
 
 ## Story
 
