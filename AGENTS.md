@@ -69,7 +69,3 @@ pnpm build                       # wrangler deploy --dry-run
 ## Skills
 
 - The MCP SDK API: read `node_modules/@modelcontextprotocol/sdk/` for the pinned version, not memory
-
-## Pullfrog
-
-The source of truth for Pullfrog's settings is [`.github/pullfrog.config.sh`](.github/pullfrog.config.sh). The first review runs automatically; re-reviews of later commits are off. Ask for another review with `@pullfrog`.
