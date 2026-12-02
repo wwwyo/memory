@@ -22,12 +22,12 @@ export const SERVER_INSTRUCTIONS = [
 ].join(' ');
 
 /** Stateless Streamable HTTP: one server per POST, JSON responses, no sessions. Auth is the caller's job. */
-export async function handleMcp(request: Request, memory: Memory): Promise<Response> {
+export async function handleMcp(request: Request, memory: Memory, options: ServerOptions = {}): Promise<Response> {
   if (request.method !== 'POST') {
     // Stateless, so no SSE GET stream and no session DELETE.
     return new Response('method not allowed', { status: 405, headers: { Allow: 'POST' } });
   }
-  const server = buildServer(memory);
+  const server = buildServer(memory, options);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -36,8 +36,21 @@ export async function handleMcp(request: Request, memory: Memory): Promise<Respo
   return transport.handleRequest(request);
 }
 
-export function buildServer(memory: Memory): McpServer {
+export interface ServerOptions {
+  /** Called after a client starts a session and it is logged (the night uses this to see if it is due). */
+  onSession?: () => void;
+}
+
+export function buildServer(memory: Memory, options: ServerOptions = {}): McpServer {
   const server = new McpServer({ name: 'seahorse', version: '0.3.0' }, { instructions: SERVER_INSTRUCTIONS });
+  server.server.oninitialized = () => {
+    try {
+      memory.log({ kind: 'session', client: server.server.getClientVersion()?.name });
+      options.onSession?.();
+    } catch (error) {
+      console.error(`seahorse: could not record the session: ${(error as Error).message}`);
+    }
+  };
 
   const about: Record<(typeof NOTES)[number], string> = {
     'USER.md': `What to always know about the owner, at most ${USER_MAX_CHARS.toLocaleString('en')} characters. Rewritten every night.`,

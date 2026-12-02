@@ -37,12 +37,20 @@ export interface NightResult {
   added: string[];
 }
 
-/** Apply one night's plan for the given day of raw log (default today): new facts carry that day as their date. */
-export function applyNight(memory: Memory, plan: NightPlan, day = memory.today()): NightResult {
-  return memory.locked(() => applyLocked(memory, plan, day));
+/**
+ * Apply one night's plan for the given day of raw log (default today): new facts carry that day as their date.
+ * `files` are written in the same lock and the same commit, so a night's progress is recorded with its facts.
+ */
+export function applyNight(
+  memory: Memory,
+  plan: NightPlan,
+  day = memory.today(),
+  files: Record<string, string> = {},
+): NightResult {
+  return memory.locked(() => applyLocked(memory, plan, day, files));
 }
 
-function applyLocked(memory: Memory, plan: NightPlan, day: string): NightResult {
+function applyLocked(memory: Memory, plan: NightPlan, day: string, files: Record<string, string>): NightResult {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
     const fact = known.get(name);
@@ -116,6 +124,7 @@ function applyLocked(memory: Memory, plan: NightPlan, day: string): NightResult 
   }
   if (plan.user !== undefined) memory.write('USER.md', withNewline(plan.user));
   if (plan.memory !== undefined) memory.write('MEMORY.md', withNewline(plan.memory));
+  for (const [path, content] of Object.entries(files)) memory.write(path, content);
   memory.commit(`seahorse: dreaming ${day}`);
   return { graded, overwritten: overwritten.size, added };
 }

@@ -17,9 +17,8 @@ Core actions:
 seahorse/
 ├── src/
 │   ├── local/
-│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`, `night`, `schedule`
-│   │   ├── http.ts       Local Streamable HTTP: 127.0.0.1 only, checks Host, Origin and the token
-│   │   └── schedule.ts   The fixed nightly time: a launchd agent on macOS, a cron line elsewhere
+│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`, `night`
+│   │   └── http.ts       Local Streamable HTTP: 127.0.0.1 only, checks Host, Origin and the token
 │   ├── memory/
 │   │   ├── memory.ts     The memory folder and its rules (the source of truth for them): read, edit, log, Git
 │   │   ├── fact.ts       One fact per Markdown file: the head (about, date, source, S, D, last_used) and body
@@ -29,8 +28,8 @@ seahorse/
 │   │   ├── night.ts      A night's plan and applyNight: checks the whole plan, then writes facts, USER.md, MEMORY.md
 │   │   ├── dreamer.ts    The Dreamer that asks a model for the plan and checks its shape and sources
 │   │   ├── model.ts      Who judges: Claude Code headless (default, the owner's subscription) or a local model
-│   │   ├── config.ts     config.json in the memory folder: dreaming.at and dreaming.model
-│   │   └── run.ts        `seahorse night`: every undreamed day up to yesterday, one run at a time
+│   │   ├── config.ts     config.json in the memory folder: dreaming.after (when it is due) and dreaming.model
+│   │   └── run.ts        `seahorse night`: every undreamed day up to yesterday, one run at a time; when it is due
 │   ├── mcp/server.ts     The MCP tools rg / read / edit, and USER.md / MEMORY.md as resources
 │   ├── http.ts           Routing and auth on web Request/Response, used by local HTTP
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)

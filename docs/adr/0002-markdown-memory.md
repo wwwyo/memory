@@ -22,5 +22,5 @@ The owner's design for the memory keeps knowledge as plain Markdown that a perso
 
 - The memory is files the owner can read, grep, edit by hand and back up with Git.
 - `rg` is reimplemented in JavaScript over facts/ only: JavaScript regex syntax and a subset of options, so no external binary and no way to reach other files or run commands (`--pre`).
-- How dreaming judges and when it runs: [0004](0004-night-model-and-schedule.md). `applyNight` applies a night's decisions; `seahorse log` lets a client add conversation to the raw log.
+- How dreaming judges and when it runs: [0004](0004-night-model-and-trigger.md). `applyNight` applies a night's decisions; `seahorse log` lets a client add conversation to the raw log.
 - There is no hosted code. Hosting later needs storage for a folder per account, Git history, and the nightly job.

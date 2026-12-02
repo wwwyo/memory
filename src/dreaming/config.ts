@@ -3,12 +3,13 @@
 //
 //   {
 //     "dreaming": {
-//       "at": "03:00",
+//       "after": { "hours": 24, "sessions": 5 },
 //       "model": { "kind": "claude-code" }
 //     }
 //   }
 //
-// "at" is the local time the scheduler starts the night (`seahorse schedule`). "model" picks who judges:
+// "after" says when the night is due: this many hours since the last dream, and this many sessions started
+// since then (run.ts). "model" picks who judges:
 //   { "kind": "claude-code", "command"?: "claude", "model"?: "sonnet" }   Claude Code run headless, signed in with
 //                                                                          the owner's own subscription (the default)
 //   { "kind": "local", "url": "http://127.0.0.1:11434/v1", "model": "..." } a model on this machine behind an
@@ -19,7 +20,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 export const CONFIG_FILE = 'config.json';
-export const DEFAULT_AT = '03:00';
+export const DEFAULT_AFTER = { hours: 24, sessions: 5 };
 
 const ClaudeCode = z.strictObject({
   kind: z.literal('claude-code'),
@@ -33,16 +34,18 @@ const Local = z.strictObject({
   model: z.string().min(1),
 });
 
+const After = z.strictObject({
+  hours: z.number().min(0).default(DEFAULT_AFTER.hours),
+  sessions: z.number().int().min(0).default(DEFAULT_AFTER.sessions),
+});
+
 const Config = z.strictObject({
   dreaming: z
     .strictObject({
-      at: z
-        .string()
-        .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 03:00')
-        .default(DEFAULT_AT),
+      after: After.default(DEFAULT_AFTER),
       model: z.discriminatedUnion('kind', [ClaudeCode, Local]).default({ kind: 'claude-code' }),
     })
-    .default({ at: DEFAULT_AT, model: { kind: 'claude-code' } }),
+    .default({ after: DEFAULT_AFTER, model: { kind: 'claude-code' } }),
 });
 
 export type ModelConfig = z.infer<typeof ClaudeCode> | z.infer<typeof Local>;

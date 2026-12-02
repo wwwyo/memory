@@ -4,12 +4,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, expect, test } from 'vitest';
 import { loadConfig } from '../src/dreaming/config.ts';
 import { modelDreamer, PLAN_SCHEMA } from '../src/dreaming/dreamer.ts';
 import { claudeCode, local, type Model } from '../src/dreaming/model.ts';
-import { daysToDream, runNights } from '../src/dreaming/run.ts';
-import { cronLine, launchdLabel, launchdPlist } from '../src/local/schedule.ts';
+import { daysToDream, dreamDue, runNights } from '../src/dreaming/run.ts';
 import { parseFact } from '../src/memory/fact.ts';
 import { Memory } from '../src/memory/memory.ts';
 
@@ -52,13 +53,16 @@ function scripted(answer: (input: string) => unknown) {
 
 test('config: defaults without a file, and checks what the owner wrote', () => {
   const dir = tempDir();
-  expect(loadConfig(dir).dreaming).toEqual({ at: '03:00', model: { kind: 'claude-code' } });
+  expect(loadConfig(dir).dreaming).toEqual({ after: { hours: 24, sessions: 5 }, model: { kind: 'claude-code' } });
 
   writeFileSync(
     join(dir, 'config.json'),
-    JSON.stringify({ dreaming: { at: '04:30', model: { kind: 'claude-code', model: 'sonnet' } } }),
+    JSON.stringify({ dreaming: { after: { sessions: 3 }, model: { kind: 'claude-code', model: 'sonnet' } } }),
   );
-  expect(loadConfig(dir).dreaming).toEqual({ at: '04:30', model: { kind: 'claude-code', model: 'sonnet' } });
+  expect(loadConfig(dir).dreaming).toEqual({
+    after: { hours: 24, sessions: 3 },
+    model: { kind: 'claude-code', model: 'sonnet' },
+  });
 
   writeFileSync(
     join(dir, 'config.json'),
@@ -67,8 +71,9 @@ test('config: defaults without a file, and checks what the owner wrote', () => {
   expect(loadConfig(dir).dreaming.model).toEqual({ kind: 'local', url: 'http://127.0.0.1:8080/v1', model: 'm' });
 
   for (const bad of [
-    { dreaming: { at: '25:00' } },
-    { dreaming: { at: '3:00' } },
+    { dreaming: { at: '03:00' } },
+    { dreaming: { after: { hours: -1 } } },
+    { dreaming: { after: { sessions: 1.5 } } },
     { dreaming: { model: { kind: 'local', url: 'https://models.example.com/v1', model: 'm' } } },
     { dreaming: { model: { kind: 'other' } } },
     { dreaming: { model: { kind: 'claude-code', apiKey: 'x' } } },
@@ -132,7 +137,7 @@ test('night: dreams each past day once, oldest first, and leaves today for tomor
     source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1'],
   });
   expect(readFileSync(join(dir, 'USER.md'), 'utf8')).toBe('# USER\n\nSister: Aya.\n');
-  expect(JSON.parse(readFileSync(join(dir, 'night.json'), 'utf8'))).toEqual({ through: '2026-12-02' });
+  expect(JSON.parse(readFileSync(join(dir, 'night.json'), 'utf8'))).toMatchObject({ through: '2026-12-02' });
   expect(existsSync(join(dir, '.night'))).toBe(false);
 
   // Run again the same night: nothing left to dream, and the model is not asked.
@@ -256,28 +261,50 @@ test('local model: OpenAI-compatible chat completions with the schema', async ()
   });
 });
 
-test('schedule: a launchd agent and a cron line at the configured time', () => {
-  const job = {
-    node: '/usr/local/bin/node',
-    main: '/opt/seahorse/src/local/main.ts',
-    dir: '/Users/me/.seahorse',
-    at: '03:05',
-    path: '/usr/local/bin:/usr/bin:/bin',
-    logFile: '/Users/me/Library/Logs/x.log',
+test('due: 24 hours after the last dream, once 5 sessions have started since, and not while one runs', async () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-01': ['hello'] });
+  const clock = (at: string) => {
+    (memory as { now: () => Date }).now = () => new Date(at);
   };
-  const plist = launchdPlist(job);
-  expect(plist).toContain(`<string>${launchdLabel(job.dir)}</string>`);
-  expect(plist).toContain('<key>Hour</key>\n    <integer>3</integer>');
-  expect(plist).toContain('<key>Minute</key>\n    <integer>5</integer>');
-  expect(plist).toContain(
-    '<string>/opt/seahorse/src/local/main.ts</string>\n    <string>night</string>\n    <string>--dir</string>\n    <string>/Users/me/.seahorse</string>',
-  );
-  expect(launchdLabel('/a')).not.toBe(launchdLabel('/b'));
-  expect(cronLine({ ...job, dir: "/home/o'neil/my mem" })).toBe(
-    "5 3 * * * PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/seahorse/src/local/main.ts night --dir '/home/o'\\''neil/my mem' >> /Users/me/Library/Logs/x.log 2>&1",
-  );
-  expect(() => cronLine({ ...job, dir: '/home/me/100% mem' })).toThrow('cannot write a cron line');
-  expect(() => cronLine({ ...job, dir: 'C:\\mem' })).toThrow('cannot write a cron line');
+  const rule = { hours: 24, sessions: 5 };
+  const sessions = (n: number, at: string) => {
+    clock(at);
+    for (let i = 0; i < n; i++) memory.log({ kind: 'session', client: 'test' });
+  };
+  // Before any dream, time counts from the first thing the memory recorded (2026-12-01 09:00).
+  sessions(4, '2026-12-01T20:00:00');
+  clock('2026-12-02T10:00:00');
+  expect(dreamDue(memory, rule)).toBe(false); // 4 sessions
+  sessions(1, '2026-12-02T08:00:00');
+  clock('2026-12-02T08:30:00');
+  expect(dreamDue(memory, rule)).toBe(false); // 5 sessions, but under 24 hours
+  clock('2026-12-02T09:30:00');
+  expect(dreamDue(memory, rule)).toBe(true);
+
+  // While a dream runs, it is not due again.
+  let release = () => {};
+  const slow: Model = { ask: () => new Promise((resolve) => (release = () => resolve({}))) };
+  const running = runNights(memory, modelDreamer(slow));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(dreamDue(memory, rule)).toBe(false);
+  release();
+  await running;
+  expect(JSON.parse(readFileSync(join(dir, 'night.json'), 'utf8'))).toEqual({
+    through: '2026-12-01',
+    at: new Date('2026-12-02T09:30:00').toISOString(),
+  });
+
+  // After it, the count starts over from that dream.
+  sessions(5, '2026-12-02T12:00:00');
+  clock('2026-12-03T10:00:00');
+  expect(dreamDue(memory, rule)).toBe(true);
+  clock('2026-12-03T09:00:00');
+  expect(dreamDue(memory, rule)).toBe(false); // under 24 hours since 2026-12-02 09:30
+  clock('2026-12-03T10:00:00');
+  expect(dreamDue(memory, { hours: 24, sessions: 11 })).toBe(false);
+  // A due time with no past day left to dream is not due.
+  clock('2026-12-02T23:00:00');
+  expect(dreamDue(memory, { hours: 0, sessions: 0 })).toBe(false);
 });
 
 test('CLI: `seahorse night` runs the configured model', () => {
@@ -304,7 +331,41 @@ test('CLI: `seahorse night` runs the configured model', () => {
   expect(again.stderr).toContain('nothing to dream');
 
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ dreaming: { at: 'midnight' } }));
+  expect(spawnSync(process.execPath, [MAIN, 'night', '--if-due', '--dir', dir], { encoding: 'utf8' }).status).toBe(1);
   const bad = spawnSync(process.execPath, [MAIN, 'night', '--dir', dir], { encoding: 'utf8' });
   expect(bad.status).toBe(1);
   expect(bad.stderr).toContain('config.json');
+});
+
+test('CLI: a session that makes the night due starts it in the background', async () => {
+  const root = tempDir();
+  const dir = join(root, 'memory');
+  const fake = join(root, 'fake-claude');
+  writeFileSync(
+    fake,
+    `#!${process.execPath}\nconsole.log(JSON.stringify({ structured_output: { add: [{ text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] }] } }));\n`,
+  );
+  chmodSync(fake, 0o755);
+  new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') }).log({
+    kind: 'message',
+    speaker: 'owner',
+    text: 'I like tea',
+  });
+  writeFileSync(
+    join(dir, 'config.json'),
+    JSON.stringify({ dreaming: { after: { hours: 0, sessions: 1 }, model: { kind: 'claude-code', command: fake } } }),
+  );
+
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [MAIN, '--dir', dir], stderr: 'pipe' }),
+  );
+  cleanups.push(() => client.close());
+
+  const fact = join(dir, 'facts/2020-01-01-001.md');
+  for (let i = 0; i < 100 && !existsSync(fact); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(readFileSync(fact, 'utf8')).toContain('The owner likes tea.');
+  const today = readdirSync(join(dir, 'log')).filter((name) => name !== '2020-01-01.jsonl');
+  expect(readFileSync(join(dir, 'log', today[0] ?? ''), 'utf8')).toContain('"kind":"session","client":"test-client"');
+  expect(readFileSync(join(root, 'memory-night.log'), 'utf8')).toContain('dreamed 2020-01-01: 1 added');
 });

@@ -100,6 +100,8 @@ export function local(options: { url: string; model: string; timeoutMs?: number 
           response_format: { type: 'json_schema', json_schema: { name: 'night_plan', schema } },
           stream: false,
         }),
+        // A redirect could send the memory off this machine, so none is followed.
+        redirect: 'error',
         signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
       });
       const text = await response.text();

@@ -52,7 +52,9 @@ export class MemoryError extends Error {}
 /** One event in the raw log. */
 export type LogEntry =
   | { kind: 'message'; speaker: string; text: string; client?: string; conversation?: string }
-  | { kind: 'tool'; tool: string; args: unknown; files?: string[] };
+  | { kind: 'tool'; tool: string; args: unknown; files?: string[] }
+  /** A client started a session (an MCP connection). The night counts these to know when it is due. */
+  | { kind: 'session'; client?: string };
 
 export interface MemoryOptions {
   /** The clock, for tests. */
