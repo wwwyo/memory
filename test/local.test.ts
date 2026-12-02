@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -59,14 +59,17 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
     'seahorse:///MEMORY.md',
   ]);
   expect(a.getInstructions()).toContain('seahorse:///USER.md');
-  expect(a.getInstructions()).not.toMatch(/SOUL|AGENTS/);
 
   await a.callTool({ name: 'edit', arguments: { file: 'MEMORY.md', old_string: '', new_string: '- 猫の名前はモチ' } });
   expect(firstText(await b.callTool({ name: 'read', arguments: { path: 'MEMORY.md' } }))).toContain('猫の名前はモチ');
   const resource = await b.readResource({ uri: 'seahorse:///MEMORY.md' });
   expect(resource.contents[0]).toMatchObject({ uri: 'seahorse:///MEMORY.md', mimeType: 'text/markdown' });
   expect((resource.contents[0] as { text: string }).text).toContain('- 猫の名前はモチ');
-  expect(existsSync(join(dir, 'SOUL.md')) || existsSync(join(dir, 'AGENTS.md'))).toBe(false);
+  expect(
+    readdirSync(dir)
+      .filter((name) => name.endsWith('.md'))
+      .sort(),
+  ).toEqual(['MEMORY.md', 'USER.md']);
 
   // Facts come from the nightly job; here one is put in place by hand.
   new Memory(dir).write('facts/cat.md', FACT);
@@ -76,7 +79,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
 
   const refused = (await a.callTool({
     name: 'edit',
-    arguments: { file: 'AGENTS.md', old_string: '', new_string: 'x' },
+    arguments: { file: 'NOTES.md', old_string: '', new_string: 'x' },
   })) as {
     isError?: boolean;
   };
@@ -94,6 +97,21 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(statSync(join(dir, 'MEMORY.md')).mode & 0o777).toBe(0o600);
     expect(statSync(join(dir, 'log', `${new Memory(dir).today()}.jsonl`)).mode & 0o777).toBe(0o600);
+  }
+});
+
+test('clients that start seahorse on a new folder at the same moment all get it, with one history', async () => {
+  // A client may load every always-in-context resource at once, each through its own process.
+  for (let round = 0; round < 3; round++) {
+    const dir = tempDir();
+    const clients = await Promise.all([0, 1, 2, 3].map((n) => stdioClient(dir, `client-${n}`)));
+    for (const client of clients) {
+      const resource = await client.readResource({ uri: 'seahorse:///USER.md' });
+      expect((resource.contents[0] as { text: string }).text).toContain('# USER');
+    }
+    expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
+      'seahorse: start the memory\n',
+    );
   }
 });
 

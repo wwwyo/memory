@@ -12,9 +12,8 @@
 // 4. Every fact points back to the raw log lines it came from.
 // 5. Facts stay in the language they were said in. Nothing is translated.
 //
-// Who an assistant is and how it behaves belong to the client, not to the memory, so there is no SOUL.md or
-// AGENTS.md here; how to use the memory is the MCP server's instructions. A folder made by an earlier version
-// may still hold them: they are left as they are and no longer read.
+// Who an assistant is and how it behaves belong to the client, not to the memory. How to use the memory is the
+// MCP server's instructions.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -82,8 +81,17 @@ export class Memory {
     }
     this.git = (options.git ?? true) && hasGit();
     if (this.git && !existsSync(join(dir, '.git'))) {
-      runGit(dir, ['init', '-q']);
-      this.commit('seahorse: start the memory');
+      // Several clients may start their own process on a new folder at once: only one makes the history.
+      this.locked(() => {
+        if (existsSync(join(dir, '.git'))) return;
+        try {
+          runGit(dir, ['init', '-q']);
+        } catch (error) {
+          console.error(`seahorse: could not start the memory's Git history: ${(error as Error).message}`);
+          return;
+        }
+        this.commit('seahorse: start the memory');
+      });
     }
   }
 
