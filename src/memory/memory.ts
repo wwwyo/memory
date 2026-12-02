@@ -2,7 +2,7 @@
 //
 //   USER.md     what an AI should always know about the owner  a resource to load at the start, editable, at most 4,000 characters
 //   MEMORY.md   the most important points and a table of contents; a resource; read before searching; editable
-//   facts/      one fact per Markdown file, flat (fact.ts)     written only by the nightly job
+//   facts/      one fact per Markdown file, flat (fact.ts)     written only by dreaming
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
 //
 // The rules seahorse keeps:
@@ -42,7 +42,7 @@ const LOCK_WAIT_MS = 10_000;
 const LOCK_STALE_MS = 30_000;
 
 const STARTERS: Record<(typeof NOTES)[number], string> = {
-  'USER.md': '# USER\n\nWhat an AI should always know about the owner. Rewritten every night.\n',
+  'USER.md': '# USER\n\nWhat an AI should always know about the owner. Rewritten when the memory dreams.\n',
   'MEMORY.md': '# MEMORY\n\nThe most important points, and what is in this memory.\n',
 };
 
@@ -51,7 +51,9 @@ export class MemoryError extends Error {}
 /** One event in the raw log. */
 export type LogEntry =
   | { kind: 'message'; speaker: string; text: string; client?: string; conversation?: string }
-  | { kind: 'tool'; tool: string; args: unknown; files?: string[] };
+  | { kind: 'tool'; tool: string; args: unknown; files?: string[] }
+  /** A client started a session (an MCP connection). dream_status counts these, so a client can tell how much the memory was used. */
+  | { kind: 'session'; client?: string };
 
 export interface MemoryOptions {
   /** The clock, for tests. */
@@ -157,7 +159,7 @@ export class Memory {
   /** Replace oldString with newString in USER.md or MEMORY.md. An empty oldString appends. */
   edit(file: string, oldString: string, newString: string, replaceAll = false): void {
     if (!(EDITABLE as readonly string[]).includes(file)) {
-      throw new MemoryError(`only ${EDITABLE.join(', ')} can be edited; facts are written at night`);
+      throw new MemoryError(`only ${EDITABLE.join(', ')} can be edited; facts are written by dreaming`);
     }
     this.locked(() => this.editUnlocked(file, oldString, newString, replaceAll));
   }
@@ -238,7 +240,8 @@ export class Memory {
   commit(message: string, paths?: string[]): void {
     if (!this.git) return;
     try {
-      runGit(this.dir, ['add', '-A', '--', ...(paths ?? ['.'])]);
+      // .night is a running dream's lock, never part of the memory.
+      runGit(this.dir, ['add', '-A', '--', ...(paths ?? ['.', ':(exclude).night*'])]);
       const staged = runGit(this.dir, ['diff', '--cached', '--name-only']);
       if (staged.trim() === '' && paths) return;
       runGit(this.dir, ['commit', '-q', '--allow-empty', '-m', message]);

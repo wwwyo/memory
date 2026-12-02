@@ -1,6 +1,6 @@
 # seahorse
 
-A long-term memory shared by every AI one person uses, served as an MCP server. The memory is a folder of Markdown files kept in Git: one fact per file, searched with `rg`, written only by a nightly job ([docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md)). It runs first on the owner's own machine (one process, stdio or 127.0.0.1 HTTP); a hosted version comes later ([docs/adr/0001-local-first.md](docs/adr/0001-local-first.md)). It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
+A long-term memory shared by every AI one person uses, served as an MCP server. The memory is a folder of Markdown files kept in Git: one fact per file, searched with `rg`, written only by dreaming, which a client runs over MCP ([docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md), [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md)). It runs first on the owner's own machine (one process, stdio or 127.0.0.1 HTTP); a hosted version comes later ([docs/adr/0001-local-first.md](docs/adr/0001-local-first.md)). It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
 
 ## Story
 
@@ -24,8 +24,11 @@ seahorse/
 │   │   ├── fact.ts       One fact per Markdown file: the head (about, date, source, S, D, last_used) and body
 │   │   ├── fsrs.ts       Strength: FSRS-4.5 retrievability, initial and review
 │   │   └── rg.ts         ripgrep's arguments and output over facts/, most-retrievable first
-│   ├── dreaming/night.ts The nightly job: applies a night's plan; the judging (Dreamer) is not built yet
-│   ├── mcp/server.ts     The MCP tools rg / read / edit, and USER.md / MEMORY.md as resources
+│   ├── dreaming/
+│   │   ├── night.ts      A day's plan and applyNight: checks the whole plan, then writes facts, USER.md, MEMORY.md
+│   │   ├── plan.ts       The plan's schema, the instructions and a day's material for the client's model; source checks
+│   │   └── dream.ts      Status, begin, apply, abort: every undreamed day up to yesterday, one dream at a time (.night)
+│   ├── mcp/server.ts     The MCP tools rg / read / edit, USER.md / MEMORY.md as resources, the dream prompt and dream_* tools
 │   ├── http.ts           Routing and auth on web Request/Response, used by local HTTP
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
 ├── test/                 Vitest in Node; the memory runs in a temp folder, the CLI is spawned over stdio
@@ -55,7 +58,7 @@ pnpm test
 
 ## Rules
 
-- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS, every fact points to its raw log lines, never translate. Facts are written only by the nightly job, never by an MCP tool; the MCP tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search, and the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
+- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS, every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
 - **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to any particular client, other repositories, or business matters; those may point here, never the other way.
 - **No dependency on any one client.** Nothing client-specific in code, tool names or descriptions.
 - **No UI.** Clients reach memory only through MCP.

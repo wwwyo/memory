@@ -1,12 +1,12 @@
-// Dreaming: the nightly job inside seahorse that turns the day's raw log into facts. It is not an MCP tool.
+// Dreaming: turning a day of raw log into facts. The only way facts are written.
 //
-// Each night it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
+// For each day it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
 // corrected facts, (3) adds new facts and merges events, (4) updates every graded fact's S and D, and
 // (5) rewrites USER.md and MEMORY.md. Nothing is deleted.
 //
-// Steps 1, 3 and 5 need judgment: reading a conversation and deciding what changed. How that judgment is
-// made (which model, how use and correction are told apart) is not decided yet, so it sits behind the
-// Dreamer interface with no implementation. applyNight does the rest, the same way every night.
+// Steps 1, 3 and 5 need judgment: reading a conversation and deciding what changed. A client's model does
+// that and answers with a NightPlan (dream.ts, plan.ts). applyNight does the rest, the same way every time,
+// and checks the whole plan before it writes anything.
 
 import { daysBetween, FACT_NAME, type Fact } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, initial, review } from '../memory/fsrs.ts';
@@ -26,23 +26,26 @@ export interface NightPlan {
   memory?: string;
 }
 
-/** Reads a day of raw log and the memory, and decides the night's plan. Not implemented yet. */
-export interface Dreamer {
-  plan(input: { day: string; memory: Memory }): Promise<NightPlan>;
-}
-
 export interface NightResult {
   graded: number;
   overwritten: number;
   added: string[];
 }
 
-export function applyNight(memory: Memory, plan: NightPlan): NightResult {
-  return memory.locked(() => applyLocked(memory, plan));
+/**
+ * Apply one night's plan for the given day of raw log (default today): new facts carry that day as their date.
+ * `files` are written in the same lock and the same commit, so a night's progress is recorded with its facts.
+ */
+export function applyNight(
+  memory: Memory,
+  plan: NightPlan,
+  day = memory.today(),
+  files: Record<string, string> = {},
+): NightResult {
+  return memory.locked(() => applyLocked(memory, plan, day, files));
 }
 
-function applyLocked(memory: Memory, plan: NightPlan): NightResult {
-  const today = memory.today();
+function applyLocked(memory: Memory, plan: NightPlan, day: string, files: Record<string, string>): NightResult {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
     const fact = known.get(name);
@@ -78,32 +81,36 @@ function applyLocked(memory: Memory, plan: NightPlan): NightResult {
   for (const name of new Set(plan.used ?? [])) {
     if (overwritten.has(name)) continue; // a correction outweighs a use the same day
     const fact = find(name);
-    memory.writeFact({ ...fact, ...review(fact, daysBetween(fact.lastUsed, today), GOOD), lastUsed: today });
+    memory.writeFact({
+      ...fact,
+      ...review(fact, daysBetween(fact.lastUsed, day), GOOD),
+      lastUsed: later(fact.lastUsed, day),
+    });
     graded++;
   }
   for (const change of plan.overwrite ?? []) {
     const fact = find(change.name);
     memory.writeFact({
       ...fact,
-      ...review(fact, daysBetween(fact.lastUsed, today), AGAIN),
+      ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
       about: change.about ?? fact.about,
       source: [...new Set([...fact.source, ...(change.source ?? [])])],
-      lastUsed: today,
+      lastUsed: later(fact.lastUsed, day),
     });
     graded++;
   }
   const added: string[] = [];
   for (const fresh of plan.add ?? []) {
-    const name = fresh.name ?? freeName(today, known, named);
+    const name = fresh.name ?? freeName(day, known, named);
     if (!FACT_NAME.test(name) || known.has(name)) throw new MemoryError(`cannot add fact ${name}`);
     const fact: Fact = {
       name,
       ...initial(fresh.keep ? EASY : GOOD),
       about: fresh.about ?? [],
-      date: today,
+      date: day,
       source: fresh.source,
-      lastUsed: today,
+      lastUsed: day,
       text: fresh.text,
     };
     memory.writeFact(fact);
@@ -112,7 +119,8 @@ function applyLocked(memory: Memory, plan: NightPlan): NightResult {
   }
   if (plan.user !== undefined) memory.write('USER.md', withNewline(plan.user));
   if (plan.memory !== undefined) memory.write('MEMORY.md', withNewline(plan.memory));
-  memory.commit(`seahorse: dreaming ${today}`);
+  for (const [path, content] of Object.entries(files)) memory.write(path, content);
+  memory.commit(`seahorse: dreaming ${day}`);
   return { graded, overwritten: overwritten.size, added };
 }
 
@@ -129,6 +137,11 @@ function checkTags(values: readonly string[] | undefined): void {
     if (value.trim() === '' || /[,[\]\r\n]/.test(value))
       throw new MemoryError(`not a tag or source: ${JSON.stringify(value)}`);
   }
+}
+
+/** A night run late for an earlier day must not move a fact's last use back. */
+function later(a: string, b: string): string {
+  return a > b ? a : b;
 }
 
 function withNewline(text: string): string {

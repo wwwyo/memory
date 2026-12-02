@@ -1,0 +1,207 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { afterEach, expect, test } from 'vitest';
+import { abortDream, applyDream, beginDream, daysToDream, dreamStatus } from '../src/dreaming/dream.ts';
+import { parseFact } from '../src/memory/fact.ts';
+import { Memory } from '../src/memory/memory.ts';
+
+const MAIN = join(import.meta.dirname, '../src/local/main.ts');
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A memory whose clock the test sets, with a raw log already written for some days. */
+function memoryWithLog(today: string, days: Record<string, string[]>, git = false) {
+  const dir = tempDir();
+  const clock = { now: new Date(`${today}T12:00:00`) };
+  const memory = new Memory(dir, { now: () => clock.now, git });
+  for (const [day, texts] of Object.entries(days)) {
+    clock.now = new Date(`${day}T09:00:00`);
+    for (const text of texts) memory.log({ kind: 'message', speaker: 'owner', text });
+  }
+  const at = (time: string) => {
+    clock.now = new Date(time);
+  };
+  at(`${today}T03:00:00`);
+  return { dir, memory, at };
+}
+
+test('dream: each past day once, oldest first, judged by the client; today waits', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', {
+    '2026-12-01': ['I water the tomatoes every morning'],
+    '2026-12-02': ['actually I water them in the evening now', 'remember: my sister is Aya'],
+    '2026-12-03': ['still today'],
+  });
+  expect(dreamStatus(memory)).toMatchObject({
+    last_dream: null,
+    dreamed_through: null,
+    days_waiting: ['2026-12-01', '2026-12-02'],
+    running: false,
+  });
+
+  const first = beginDream(memory);
+  expect(first.day).toBe('2026-12-01');
+  // The client's model sees the instructions and the day's log with the line references it must cite.
+  expect(first.instructions).toContain('dream_apply');
+  expect(first.material).toContain('log/2026-12-01.jsonl#L1\t');
+  expect(first.material).toContain('owner: I water the tomatoes every morning');
+  expect(first.material).not.toContain('still today');
+  expect(dreamStatus(memory).running).toBe(true);
+  expect(() => beginDream(memory)).toThrow('another dream is running');
+
+  const done = applyDream(memory, first.token, {
+    add: [
+      { text: 'The owner waters the tomatoes every morning.', about: ['owner'], source: ['log/2026-12-01.jsonl#L1'] },
+    ],
+  });
+  expect(done).toMatchObject({ day: '2026-12-01', added: ['2026-12-01-001.md'], days_waiting: ['2026-12-02'] });
+  expect(existsSync(join(dir, '.night'))).toBe(false);
+  // The token was for that day only.
+  expect(() => applyDream(memory, first.token, {})).toThrow('not running');
+
+  const second = beginDream(memory);
+  expect(second.day).toBe('2026-12-02');
+  expect(second.material).toContain('The owner waters the tomatoes every morning.');
+  applyDream(memory, second.token, {
+    overwrite: [
+      {
+        name: '2026-12-01-001.md',
+        text: 'The owner waters the tomatoes in the evening.',
+        source: ['log/2026-12-02.jsonl#L1'],
+      },
+    ],
+    add: [{ text: "The owner's sister is Aya.", about: ['Aya'], source: ['log/2026-12-02.jsonl#L2'], keep: true }],
+    user: '# USER\n\nSister: Aya.',
+  });
+
+  const tomatoes = parseFact('2026-12-01-001.md', readFileSync(join(dir, 'facts/2026-12-01-001.md'), 'utf8'));
+  expect(tomatoes).toMatchObject({
+    date: '2026-12-01',
+    lastUsed: '2026-12-02',
+    text: 'The owner waters the tomatoes in the evening.',
+    source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1'],
+  });
+  expect(readFileSync(join(dir, 'USER.md'), 'utf8')).toBe('# USER\n\nSister: Aya.\n');
+  expect(dreamStatus(memory)).toMatchObject({ dreamed_through: '2026-12-02', days_waiting: [], running: false });
+  expect(() => beginDream(memory)).toThrow('nothing to dream');
+});
+
+test('dream: a refused plan changes nothing and the dream stays held until the client fixes it or gives up', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['hello'] });
+  const { token } = beginDream(memory);
+  for (const plan of [
+    { add: [{ text: 'made up', source: ['log/2026-12-02.jsonl#L9'] }] },
+    { add: [{ text: 'made up', source: ['log/2026-12-01.jsonl#L1'] }] },
+    { used: ['no-such-fact.md'] },
+  ]) {
+    expect(() => applyDream(memory, token, plan)).toThrow();
+  }
+  expect(readdirSync(join(dir, 'facts'))).toEqual([]);
+  expect(existsSync(join(dir, 'night.json'))).toBe(false);
+  expect(dreamStatus(memory).running).toBe(true);
+
+  expect(() => abortDream(memory, 'someone-else')).toThrow('not running');
+  abortDream(memory, token);
+  expect(dreamStatus(memory)).toMatchObject({ running: false, days_waiting: ['2026-12-02'] });
+});
+
+test('dream: a dead dream stops counting after an hour', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['hello'] });
+  const dead = beginDream(memory);
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  utimesSync(join(dir, '.night'), old, old);
+  expect(dreamStatus(memory).running).toBe(false);
+  const next = beginDream(memory);
+  expect(() => applyDream(memory, dead.token, {})).toThrow('not running');
+  expect(applyDream(memory, next.token, {}).day).toBe('2026-12-02');
+  expect(readdirSync(dir).filter((name) => name.startsWith('.night'))).toEqual([]);
+});
+
+test('dream status: sessions since the last dream, for the client to decide when', () => {
+  const { memory, at } = memoryWithLog('2026-12-03', { '2026-12-01': ['hello'] });
+  const sessions = (n: number, time: string) => {
+    at(time);
+    for (let i = 0; i < n; i++) memory.log({ kind: 'session', client: 'test' });
+  };
+  sessions(3, '2026-12-01T20:00:00');
+  sessions(2, '2026-12-02T08:00:00');
+  at('2026-12-02T09:30:00');
+  expect(dreamStatus(memory)).toMatchObject({ last_dream: null, sessions_since: 5, days_waiting: ['2026-12-01'] });
+
+  applyDream(memory, beginDream(memory).token, {});
+  expect(dreamStatus(memory)).toMatchObject({
+    last_dream: new Date('2026-12-02T09:30:00').toISOString(),
+    dreamed_through: '2026-12-01',
+    sessions_since: 0,
+  });
+  sessions(4, '2026-12-02T12:00:00');
+  expect(dreamStatus(memory).sessions_since).toBe(4);
+  expect(daysToDream(memory)).toEqual([]);
+});
+
+test('dream: the lock never goes into the memory history', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-01': ['a'], '2026-12-02': ['b'] }, true);
+  const first = beginDream(memory);
+  memory.edit('MEMORY.md', '', '- note');
+  applyDream(memory, first.token, {});
+  beginDream(memory);
+  memory.commit('seahorse: anything');
+  const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' });
+  expect(tracked).toContain('night.json');
+  expect(tracked).not.toContain('.night');
+});
+
+test('MCP: a client dreams with the dream prompt and tools, which stay out of the raw log', async () => {
+  const dir = tempDir();
+  new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') }).log({
+    kind: 'message',
+    speaker: 'owner',
+    text: 'I like tea',
+  });
+  const client = new Client({ name: 'test-client', version: '0.0.0' });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [MAIN, '--dir', dir], stderr: 'pipe' }),
+  );
+  cleanups.push(() => client.close());
+  const text = (result: unknown) => (result as { content: { text: string }[] }).content[0]?.text ?? '';
+
+  expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(['dream']);
+  const prompt = await client.getPrompt({ name: 'dream' });
+  expect(JSON.stringify(prompt.messages)).toContain('dream_begin');
+
+  const status = JSON.parse(text(await client.callTool({ name: 'dream_status', arguments: {} })));
+  expect(status).toMatchObject({ days_waiting: ['2020-01-01'], running: false });
+  expect(status.sessions_since).toBeGreaterThanOrEqual(1);
+
+  const begun = text(await client.callTool({ name: 'dream_begin', arguments: {} }));
+  const token = /^token: (\S+)$/m.exec(begun)?.[1] ?? '';
+  expect(begun).toContain('day: 2020-01-01');
+  expect(begun).toContain('log/2020-01-01.jsonl#L1\t');
+
+  // A plan of the wrong shape is refused before seahorse reads it.
+  const wrong = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { delete: ['all'] } } });
+  expect(wrong.isError).toBe(true);
+  const applied = await client.callTool({
+    name: 'dream_apply',
+    arguments: { token, plan: { add: [{ text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] }] } },
+  });
+  expect(text(applied)).toContain('dreamed 2020-01-01: 1 added');
+  expect(text(applied)).toContain('no day is waiting');
+  expect(readFileSync(join(dir, 'facts/2020-01-01-001.md'), 'utf8')).toContain('The owner likes tea.');
+
+  const today = readdirSync(join(dir, 'log')).filter((name) => name !== '2020-01-01.jsonl');
+  const log = readFileSync(join(dir, 'log', today[0] ?? ''), 'utf8');
+  expect(log).toContain('"kind":"session","client":"test-client"');
+  expect(log).not.toContain('dream_');
+});

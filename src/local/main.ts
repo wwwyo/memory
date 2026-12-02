@@ -19,7 +19,10 @@ const USAGE = `Usage:
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
 
-The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse.`;
+The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
+into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
+
+const MODES = ['stdio', 'http', 'log'];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -32,7 +35,7 @@ async function main(argv: string[]): Promise<void> {
     },
   });
   const mode = positionals[0] ?? 'stdio';
-  if (values.help || !['stdio', 'http', 'log'].includes(mode) || positionals.length > 1) {
+  if (values.help || !MODES.includes(mode) || positionals.length > 1) {
     // stdout belongs to the MCP protocol in stdio mode, so everything human goes to stderr.
     console.error(USAGE);
     process.exitCode = values.help ? 0 : 2;
@@ -64,7 +67,6 @@ async function main(argv: string[]): Promise<void> {
     appendConversation(memory, readFileSync(0, 'utf8'));
     return;
   }
-
   const shutdown = () => process.exit(0);
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
