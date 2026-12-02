@@ -30,7 +30,7 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 | `USER.md` | What your AIs should always know about you, at most 4,000 characters. An MCP resource to load at the start of each conversation. | Rewritten every night; your AI may `edit` it |
 | `MEMORY.md` | The most important points and a table of contents. An MCP resource; read before searching. | Rewritten every night; your AI may `edit` it |
 | `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | The nightly job only |
-| `log/<day>.jsonl` | The raw log: conversation and every tool call, one JSON line each. Append-only. | seahorse and `seahorse log` |
+| `log/<day>.jsonl` | The raw log: conversation, every tool call and every read of a resource, one JSON line each. Append-only. | seahorse and `seahorse log` |
 
 A fact file:
 

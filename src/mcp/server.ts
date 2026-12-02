@@ -48,7 +48,11 @@ export function buildServer(memory: Memory): McpServer {
       name,
       noteUri(name),
       { title: name, description: about[name], mimeType: 'text/markdown' },
-      (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: memory.note(name) }] }),
+      (uri) => {
+        const text = memory.note(name);
+        memory.log({ kind: 'tool', tool: 'resource', args: { uri: uri.href }, files: [name] });
+        return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text }] };
+      },
     );
   }
 

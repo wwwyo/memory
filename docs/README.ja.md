@@ -32,7 +32,7 @@
 | `USER.md` | AI が毎回知っておくべき自分のこと。4,000 字まで。会話の頭で読み込む MCP の resource。 | 毎晩書き直す。AI も `edit` できる |
 | `MEMORY.md` | いちばん大事なことの要約と目次。MCP の resource。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
 | `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | 夜のジョブだけ |
-| `log/<日付>.jsonl` | 生ログ。会話とツールの呼び出しを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
+| `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込みを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
 
 事実のファイル:
 

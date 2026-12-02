@@ -86,6 +86,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   const log = readFileSync(join(dir, 'log', `${new Memory(dir).today()}.jsonl`), 'utf8');
   expect(log).toContain('"tool":"rg"');
   expect(log).toContain('"files":["facts/cat.md"]');
+  expect(log).toContain('"tool":"resource","args":{"uri":"seahorse:///MEMORY.md"},"files":["MEMORY.md"]');
   expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toContain('edit MEMORY.md');
 
   // Windows has no owner/group/other bits, so only POSIX can check the exact modes.
