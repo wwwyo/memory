@@ -29,7 +29,7 @@ cd seahorse
 pnpm install
 ```
 
-Your memory lives in one file, `~/.seahorse/memory.db` by default (set `SEAHORSE_DB` or pass `--db <path>` to move it). The folder and the file are readable by you only. Back it up like any other file.
+Your memory lives in one file, `~/.seahorse/memory.db` by default (set `SEAHORSE_DB` or pass `--db <path>` to move it). The default folder, the file and its WAL files are readable by you only. Back it up like any other file.
 
 ### Mount it over stdio (recommended)
 

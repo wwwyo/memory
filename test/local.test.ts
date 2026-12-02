@@ -54,7 +54,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   expect(hits[0]?.content).toBe('猫の名前はモチ');
   expect(hits[0]?.sources[0]?.source.client).toBe('client-a');
 
-  expect(statSync(db).mode & 0o777).toBe(0o600);
+  for (const file of [db, `${db}-wal`, `${db}-shm`]) expect(statSync(file).mode & 0o777).toBe(0o600);
   expect(statSync(join(db, '..')).mode & 0o777).toBe(0o700);
 });
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // seahorse on your own machine: one process, one SQLite file, the same two MCP tools as anywhere else.
+import { chmodSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { buildServer } from '../mcp/server.ts';
 import { SqlMemoryStore } from '../memory/sql-store.ts';
 import { startHttp } from './http.ts';
-import { defaultDbPath, openSqlite } from './sqlite.ts';
+import { DEFAULT_DIR, defaultDbPath, openSqlite } from './sqlite.ts';
 
 const DEFAULT_PORT = 8791;
 
@@ -46,8 +48,12 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
+  // Everything seahorse creates (the database, its WAL files) is readable by the owner only.
+  process.umask(0o077);
   const dbPath = values.db ?? defaultDbPath();
   const sql = openSqlite(dbPath);
+  // The default folder is seahorse's own, so keep it private even if it existed before.
+  if (dirname(dbPath) === DEFAULT_DIR) chmodSync(DEFAULT_DIR, 0o700);
   const store = new SqlMemoryStore(sql);
   const shutdown = () => {
     sql.close();

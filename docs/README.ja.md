@@ -31,7 +31,7 @@ cd seahorse
 pnpm install
 ```
 
-記憶はファイル 1 つに入る。既定は `~/.seahorse/memory.db`（`SEAHORSE_DB` か `--db <path>` で変えられる）。フォルダとファイルは本人だけが読める。ほかのファイルと同じようにバックアップする。
+記憶はファイル 1 つに入る。既定は `~/.seahorse/memory.db`（`SEAHORSE_DB` か `--db <path>` で変えられる）。既定のフォルダ、ファイル、その WAL のファイルは本人だけが読める。ほかのファイルと同じようにバックアップする。
 
 ### stdio でつなぐ（おすすめ）
 

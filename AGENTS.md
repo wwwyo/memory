@@ -66,7 +66,7 @@ pnpm hosted:dev                  # the hosted adapter locally (cp .dev.vars.exam
 - **No UI.** Clients reach memory only through MCP.
 - **Never handle secret values.** Only names and places (`SEAHORSE_TOKEN` in the owner's shell, `.dev.vars`, `wrangler secret`).
 - **Local first.** Every feature works in the local process; the hosted adapter follows. Nothing published, deployed or put on a domain by agents: deploys, domains and Cloudflare resources are created by the owner, and agents write the steps.
-- **Keep the local server's checks.** It listens on 127.0.0.1 only, refuses other Host names and any `Origin`, and refuses HTTP without a token. The database folder is 0700 and the file 0600.
+- **Keep the local server's checks.** It listens on 127.0.0.1 only, refuses other Host names and any `Origin`, and refuses HTTP without a token. The default folder is 0700; the database and its WAL files are 0600.
 - Do not rename `MemoryVault` or rewrite deployed `migrations` in `wrangler.jsonc`; stored memories would be lost. Schema changes must be additive.
 - Docs are English-first (it is sold internationally). Keep `docs/README.ja.md` in sync with `README.md` in the same change.
 
