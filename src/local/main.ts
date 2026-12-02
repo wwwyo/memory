@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { dreamStatus } from '../dreaming/dream.ts';
 import { buildServer } from '../mcp/server.ts';
 import { Memory } from '../memory/memory.ts';
 import { startHttp } from './http.ts';
@@ -18,11 +19,15 @@ const USAGE = `Usage:
   seahorse log [--dir <path>]                 append conversation to the raw log: one JSON object per
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
+  seahorse status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
+                                              the last dream, sessions since, days waiting, a dream running
+  seahorse notes [--dir <path>]               print USER.md and MEMORY.md (JSON), for a client to keep in
+                                              context from the start of a conversation
 
 The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
 into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
 
-const MODES = ['stdio', 'http', 'log'];
+const MODES = ['stdio', 'http', 'log', 'status', 'notes'];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -65,6 +70,14 @@ async function main(argv: string[]): Promise<void> {
 
   if (mode === 'log') {
     appendConversation(memory, readFileSync(0, 'utf8'));
+    return;
+  }
+  if (mode === 'status') {
+    console.log(JSON.stringify(dreamStatus(memory), null, 2));
+    return;
+  }
+  if (mode === 'notes') {
+    console.log(JSON.stringify({ 'USER.md': memory.note('USER.md'), 'MEMORY.md': memory.note('MEMORY.md') }, null, 2));
     return;
   }
   const shutdown = () => process.exit(0);

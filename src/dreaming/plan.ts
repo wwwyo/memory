@@ -43,7 +43,7 @@ The memory:
 - MEMORY.md: the most important points, and a table of contents of what the memory holds.
 
 Your answer:
-- "used": names of existing facts the day's conversation relied on and did not correct.
+- "used": names of existing facts that a reply in the day's conversation actually relied on, and that were not corrected. A fact that only came up in a search, or was read but not relied on, is not "used" (seahorse counts reads on its own).
 - "overwrite": existing facts the owner corrected, or that the day adds to: { name, text, about?, source? }. The new text replaces the old in full.
 - "add": new facts worth keeping beyond today: { text, about?, source, keep? }. One fact per item. Set keep to true when the owner asked for it to be remembered.
 - "user": the whole new USER.md, only if it should change.

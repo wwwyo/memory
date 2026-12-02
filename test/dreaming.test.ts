@@ -200,8 +200,76 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
   expect(text(applied)).toContain('no day is waiting');
   expect(readFileSync(join(dir, 'facts/2020-01-01-001.md'), 'utf8')).toContain('The owner likes tea.');
 
+  // A read past the end of a fact reads nothing, so it is not counted as reading the fact.
+  await client.callTool({ name: 'read', arguments: { path: './facts/2020-01-01-001.md', offset: 99 } });
+  await client.callTool({ name: 'read', arguments: { path: './facts/2020-01-01-001.md' } });
+
   const today = readdirSync(join(dir, 'log')).filter((name) => name !== '2020-01-01.jsonl');
   const log = readFileSync(join(dir, 'log', today[0] ?? ''), 'utf8');
   expect(log).toContain('"kind":"session","client":"test-client"');
   expect(log).not.toContain('dream_');
+  const reads = log
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.tool === 'read');
+  expect(reads.map((event) => event.files)).toEqual([[], ['./facts/2020-01-01-001.md']]);
+});
+
+test('use: a search is not a use, a read is a weak one (Hard), a reply relying on it is a strong one (Good)', () => {
+  const { dir, memory, at } = memoryWithLog('2026-12-03', {});
+  for (const name of ['searched.md', 'read.md', 'relied.md']) {
+    memory.writeFact({
+      name,
+      s: 5,
+      d: 5,
+      about: [],
+      date: '2026-11-01',
+      source: [],
+      lastUsed: '2026-11-01',
+      text: name,
+    });
+  }
+  at('2026-12-02T10:00:00');
+  memory.log({
+    kind: 'tool',
+    tool: 'rg',
+    args: ['x'],
+    files: ['facts/searched.md', 'facts/read.md', 'facts/relied.md'],
+  });
+  memory.log({ kind: 'tool', tool: 'read', args: { path: './facts/read.md' }, files: ['./facts/read.md'] });
+  memory.log({ kind: 'tool', tool: 'read', args: { path: 'facts/relied.md' }, files: ['facts/relied.md'] });
+  memory.log({ kind: 'message', speaker: 'assistant', text: 'relied' });
+  at('2026-12-03T03:00:00');
+
+  expect(applyDream(memory, beginDream(memory).token, { used: ['relied.md'] }).graded).toBe(2);
+  const fact = (name: string) => parseFact(name, readFileSync(join(dir, 'facts', name), 'utf8'));
+  expect(fact('searched.md')).toMatchObject({ s: 5, lastUsed: '2026-11-01' });
+  expect(fact('read.md').lastUsed).toBe('2026-12-02');
+  expect(fact('relied.md').lastUsed).toBe('2026-12-02');
+  expect(fact('read.md').s).toBeGreaterThan(5);
+  expect(fact('relied.md').s).toBeGreaterThan(fact('read.md').s);
+});
+
+test('dream: a plan that fails while writing puts back what it wrote, and the same dream can apply it again', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['my sister is Aya'] });
+  const { token } = beginDream(memory);
+  const plan = {
+    add: [{ text: "The owner's sister is Aya.", source: ['log/2026-12-02.jsonl#L1'] }],
+    user: '# USER\n\nSister: Aya.',
+  };
+  const write = memory.write.bind(memory);
+  let failures = 1;
+  memory.write = (relative: string, content: string) => {
+    if (relative === 'USER.md' && failures-- > 0) throw new Error('disk full');
+    write(relative, content);
+  };
+  expect(() => applyDream(memory, token, plan)).toThrow('disk full');
+  expect(readdirSync(join(dir, 'facts'))).toEqual([]);
+  expect(existsSync(join(dir, 'night.json'))).toBe(false);
+  expect(dreamStatus(memory).running).toBe(true);
+
+  expect(applyDream(memory, token, plan).added).toEqual(['2026-12-02-001.md']);
+  expect(readdirSync(join(dir, 'facts'))).toEqual(['2026-12-02-001.md']);
+  expect(readFileSync(join(dir, 'USER.md'), 'utf8')).toBe('# USER\n\nSister: Aya.\n');
 });

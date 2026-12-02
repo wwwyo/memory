@@ -11,7 +11,7 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。会話のためのツールが 3 つと resource が 2 つ、dreaming のための prompt が 1 つとツールが 4 つ、持ち主は 1 人。dreaming はクライアントが動かし、1 日ずつクライアント自身のモデルが判断する。事実が「使われた」をどう数えるかはまだ決めていない。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。会話のためのツールが 3 つと resource が 2 つ、dreaming のための prompt が 1 つとツールが 4 つ、持ち主は 1 人。dreaming はクライアントが動かし、1 日ずつクライアント自身のモデルが判断する。Claude Code の plugin を同梱する。ホスティング版は後で用意する。
 
 ## 覚え方
 
@@ -20,7 +20,7 @@
 - **コードのように探す。** AI は `rg`（ripgrep と同じ引数と出力）で事実を探し、言い換えながら何度も探す。当たった事実は思い出しやすい順に並ぶ。埋め込みや意味での検索は使わない。
 - **寝ているあいだに書く。** 昼に増えるのは生ログだけ。あとで dreaming が過ぎた日を 1 日ずつ事実にする。事実を足し、訂正されたものを上書きし、`USER.md` と `MEMORY.md` を書き直す。いつ dream するかはクライアントが決める。記憶がどこで使われているかを知っているのはクライアントだけだから。
 - **忘れる＝上書き。** 人と話すときと同じように言い直せばよい。事実はその場で書き直され、前の中身は Git に残る。削除の命令は無い。
-- **強さは FSRS。** 使って訂正されなかった事実は強まり（Good）、訂正されたものは弱まり（Again）、使わない事実は残したまま順位だけ下がる。「忘れないで」は最初から強い（Easy）。[src/memory/fsrs.ts](../src/memory/fsrs.ts) を参照。
+- **強さは FSRS。** 返答が頼って訂正されなかった事実は強まり（Good）、AI が読んだだけの事実は少し強まり（Hard）、訂正されたものは弱まる（Again）。検索で出てきただけでは使ったことにならず、使わない事実は残したまま順位だけ下がる。「忘れないで」は最初から強い（Easy）。[src/memory/fsrs.ts](../src/memory/fsrs.ts) を参照。
 - **出どころつきで、話した言語のまま。** どの事実も元になった生ログの行を指し、言った通りに持つ。翻訳しない。
 
 ## 記憶のフォルダ
@@ -76,6 +76,23 @@ pnpm install
 
 クライアントごとに seahorse のプロセスが 1 つ立ち、全部が同じフォルダを使う。だから 1 つの AI が残したことを、ほかの AI も探せる。stdio にトークンは無い。プロセスを起動したクライアントだけが話せる。
 
+### または Claude Code の plugin で
+
+[integrations/claude-code](../integrations/claude-code) が seahorse を Claude Code 用にまとめている。clone も install も要らない:
+
+```
+/plugin marketplace add wwwyo/seahorse
+/plugin install seahorse@seahorse
+```
+
+MCP サーバー（1 ファイルに bundle したもの）、hook、skill が入る:
+
+- **セッションの開始:** `USER.md` と `MEMORY.md` を会話の文脈に入れる。dream の時期が来ていれば裏で dream を始める: 前回の dream から 24 時間以上たち、その間に 5 セッション以上あり、ほかで dream が動いていないとき。dream は Claude Code 自身をヘッドレス（`claude -p`）で動かし、いまログインしているやり方のままなので自分のサブスクリプションで動く。`ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` は環境から外し、dream のツール以外のツールなし、自分の設定・plugin・hook なしで動かす。出力は記憶のフォルダの隣のファイル（既定は `~/.seahorse-dream.log`）に書く。
+- **毎回の発言と返答:** 生ログに足す。dreaming が、返答がどの事実に頼ったかを判断できるように。
+- **`/seahorse:dream`:** いまのセッションで、すぐ dream する。
+
+設定は Claude Code が動く環境から読む。どれも任意: `SEAHORSE_DIR`（記憶のフォルダ）、`SEAHORSE_DREAM=off`（裏で dream しない）、`SEAHORSE_DREAM_HOURS` と `SEAHORSE_DREAM_SESSIONS`（dream の時期）、`SEAHORSE_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
+
 ### または 127.0.0.1 の HTTP で
 
 コマンドではなく URL を受け取るクライアント向け:
@@ -111,6 +128,8 @@ dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日�
 3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。seahorse は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
 4. 待っている日があれば、次を begin する。
 
+`seahorse status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。`seahorse notes` は USER.md と MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
+
 `dream` prompt が、この手順をクライアントのモデルに渡す。dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
 
 ## ツール
@@ -143,9 +162,10 @@ pnpm install
 pnpm start                       # stdio。~/.seahorse を使う
 pnpm check                       # Biome の lint と format の確認。pnpm format で直す
 pnpm typecheck && pnpm test
+pnpm build:plugin                # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
 ```
 
-記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。「使った」の数え方と Claude Code の plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](adr/0005-uses-and-the-claude-code-plugin.md)。
 
 ## ホスティング（後で）
 

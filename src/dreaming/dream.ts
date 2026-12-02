@@ -13,7 +13,7 @@
 // from begin to apply or abort. A client that dies leaves it behind; after an hour it no longer counts.
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dayOf } from '../memory/fact.ts';
 import { type Memory, MemoryError } from '../memory/memory.ts';
@@ -32,7 +32,9 @@ export interface DreamStatus {
   last_dream: string | null;
   /** The last day of raw log turned into facts, or null. */
   dreamed_through: string | null;
-  /** Sessions started since the last dream (before any dream, all of them). */
+  /** Where the count starts: the last dream, or before any dream the first thing the memory recorded. */
+  since: string | null;
+  /** Sessions started since then. */
   sessions_since: number;
   /** Past days of raw log not dreamed yet, oldest first. */
   days_waiting: string[];
@@ -69,6 +71,7 @@ export function dreamStatus(memory: Memory): DreamStatus {
   return {
     last_dream: state.at ?? null,
     dreamed_through: state.through ?? null,
+    since: since ?? null,
     sessions_since: since === undefined ? 0 : sessionsSince(memory, since, state.at === undefined),
     days_waiting: daysToDream(memory),
     running: heldLock(memory) !== undefined,
@@ -81,7 +84,13 @@ export function beginDream(memory: Memory): DreamStart {
   if (day === undefined) throw new MemoryError('nothing to dream: no past day of raw log is waiting');
   const lock: Lock = { token: randomUUID(), day };
   takeLock(memory, lock);
-  return { token: lock.token, day, instructions: INSTRUCTIONS, material: material(memory, day) };
+  try {
+    return { token: lock.token, day, instructions: INSTRUCTIONS, material: material(memory, day) };
+  } catch (error) {
+    // No token reached the client, so nobody could end this dream: let it go now.
+    releaseLock(memory, lock.token);
+    throw error;
+  }
 }
 
 /**
@@ -91,21 +100,25 @@ export function beginDream(memory: Memory): DreamStart {
 export function applyDream(memory: Memory, token: string, plan: NightPlan): DayDone {
   const lock = ownLock(memory, token);
   if (!daysToDream(memory).includes(lock.day)) {
-    releaseLock(memory);
+    releaseLock(memory, token);
     throw new MemoryError(`${lock.day} is already dreamed`);
   }
   checkSources(memory, lock.day, plan);
   // The day is marked done together with its facts, so a day is not dreamed twice.
   const state: State = { through: lock.day, at: memory.now().toISOString() };
-  const result = applyNight(memory, plan, lock.day, { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` });
-  releaseLock(memory);
+  const result = applyNight(memory, plan, {
+    day: lock.day,
+    read: () => factsRead(memory, lock.day),
+    files: { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` },
+  });
+  releaseLock(memory, token);
   return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
 }
 
 /** Give the dream up; its day stays waiting. */
 export function abortDream(memory: Memory, token: string): void {
   ownLock(memory, token);
-  releaseLock(memory);
+  releaseLock(memory, token);
 }
 
 /** Days with a raw log, after the last day done and before today, oldest first. */
@@ -155,8 +168,25 @@ function ownLock(memory: Memory, token: string): Lock {
   return lock;
 }
 
-function releaseLock(memory: Memory): void {
-  rmSync(join(memory.dir, LOCK_FILE), { force: true });
+/**
+ * Let go of this dream's lock, and only of it: a dream that outlived the hour may find another dream holding the
+ * lock by now. The lock is moved aside before it is checked, so it cannot change between the check and the
+ * removal; another dream's lock is linked back, never over a lock taken meanwhile.
+ */
+function releaseLock(memory: Memory, token: string): void {
+  const path = join(memory.dir, LOCK_FILE);
+  const aside = join(memory.dir, `${LOCK_FILE}-release.${randomUUID()}`);
+  try {
+    renameSync(path, aside);
+  } catch {
+    return; // already gone
+  }
+  try {
+    if ((JSON.parse(readFileSync(aside, 'utf8')) as Partial<Lock>).token !== token) linkSync(aside, path);
+  } catch {
+  } finally {
+    rmSync(aside, { force: true });
+  }
 }
 
 function readState(memory: Memory): State {
@@ -187,6 +217,19 @@ function events(memory: Memory, day: string): { at?: unknown; kind?: unknown }[]
         return [];
       }
     });
+}
+
+/** Facts an AI read on that day (with read; a search alone does not count). */
+export function factsRead(memory: Memory, day: string): string[] {
+  const names = events(memory, day).flatMap((event) => {
+    const e = event as { kind?: unknown; tool?: unknown; files?: unknown };
+    if (e.kind !== 'tool' || e.tool !== 'read' || !Array.isArray(e.files)) return [];
+    return e.files.flatMap((file) => {
+      const path = typeof file === 'string' ? file.replace(/^\.\//, '') : '';
+      return path.startsWith('facts/') ? [path.slice('facts/'.length)] : [];
+    });
+  });
+  return [...new Set(names)];
 }
 
 function firstEvent(memory: Memory): string | undefined {

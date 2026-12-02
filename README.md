@@ -9,7 +9,7 @@
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
-> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and two resources for conversations, and a prompt and four tools for dreaming, one owner. Dreaming is run by your client, whose own model judges each day; how a use of a fact is counted is not decided yet. A hosted version comes later.
+> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and two resources for conversations, and a prompt and four tools for dreaming, one owner. Dreaming is run by your client, whose own model judges each day. A Claude Code plugin is included. A hosted version comes later.
 
 ## How it remembers
 
@@ -18,7 +18,7 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 - **Searched like code.** Your AI searches facts with `rg`, ripgrep's arguments and output, rephrasing as it goes. Matching facts come most-retrievable first. No embeddings, no semantic search.
 - **Written while you sleep.** During the day only the raw log grows. Later, dreaming turns each past day into facts: it adds them, overwrites the ones you corrected, and rewrites `USER.md` and `MEMORY.md`. Your client decides when to dream, since only it knows where the memory is used.
 - **Forgetting is overwriting.** Correct yourself the way you would with a person. The fact is rewritten in place; Git keeps what it said before. No delete command.
-- **Strength from FSRS.** A fact used without correction gets stronger (Good), a corrected one weaker (Again), and an unused one is kept but sinks in the ranking. Something you ask it not to forget starts strong (Easy). See [src/memory/fsrs.ts](src/memory/fsrs.ts).
+- **Strength from FSRS.** A fact a reply relied on without correction gets stronger (Good), one an AI only read a little stronger (Hard), and a corrected one weaker (Again). A fact that only came up in a search is not a use, and an unused one is kept but sinks in the ranking. Something you ask it not to forget starts strong (Easy). See [src/memory/fsrs.ts](src/memory/fsrs.ts).
 - **Grounded and in your language.** Every fact points to the raw log lines it came from, kept exactly as said. Nothing is translated.
 
 ## The memory folder
@@ -74,6 +74,23 @@ Most MCP clients start a local server themselves. Give the client this command, 
 
 Every client gets its own seahorse process, and all of them share the one folder, so what one AI keeps the others can find. Over stdio there is no token: only the client that started the process can talk to it.
 
+### Or as a Claude Code plugin
+
+[integrations/claude-code](integrations/claude-code) packages seahorse for Claude Code, with no clone and no install:
+
+```
+/plugin marketplace add wwwyo/seahorse
+/plugin install seahorse@seahorse
+```
+
+It brings the MCP server (bundled into one file), hooks and a skill:
+
+- **Session start:** puts `USER.md` and `MEMORY.md` in the conversation's context, and starts dreaming in the background when it is due: at least 24 hours since the last dream, at least 5 sessions since then, and no dream running. It dreams with Claude Code itself run headless (`claude -p`), signed in the way it already is, so it uses your own subscription: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, and it runs with no tools but the dream tools and none of your settings, plugins or hooks. Its messages go to a file next to the memory folder (`~/.seahorse-dream.log` by default).
+- **Each prompt and each reply:** appended to the raw log, so dreaming can tell which facts a reply relied on.
+- **`/seahorse:dream`:** dream now, in the current session.
+
+Settings come from the environment Claude Code runs in, all optional: `SEAHORSE_DIR` (the memory folder), `SEAHORSE_DREAM=off` (never dream in the background), `SEAHORSE_DREAM_HOURS` and `SEAHORSE_DREAM_SESSIONS` (when it is due), and `SEAHORSE_CLAUDE` (the `claude` command, as an absolute path if needed).
+
 ### Or over HTTP on 127.0.0.1
 
 For a client that takes a URL instead of a command:
@@ -109,6 +126,8 @@ Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes 
 3. Your client's model judges the day and calls `dream_apply` with the token and its plan. seahorse checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
 4. While days are waiting, it begins the next.
 
+`seahorse status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler). `seahorse notes` prints USER.md and MEMORY.md, for a client that puts them in context before a conversation starts.
+
 The `dream` prompt gives a client's model these steps. Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
 
 ## Tools
@@ -141,9 +160,10 @@ pnpm install
 pnpm start                       # stdio, against ~/.seahorse
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
 pnpm typecheck && pnpm test
+pnpm build:plugin                # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
 ```
 
-Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md).
+Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md). How a use is counted, and the Claude Code plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](docs/adr/0005-uses-and-the-claude-code-plugin.md).
 
 ## Hosted (later)
 
