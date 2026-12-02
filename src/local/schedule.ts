@@ -58,12 +58,11 @@ ${strings([job.node, job.main, 'night', '--dir', job.dir])}
 
 export function cronLine(job: Job): string {
   const [hour, minute] = job.at.split(':').map(Number);
+  // cron reads % as a line break, and escaping it differs between crons, so such paths are refused.
+  const odd = [job.node, job.main, job.dir, job.path, job.logFile].find((part) => /[%\\\n]/.test(part));
+  if (odd !== undefined) throw new Error(`cannot write a cron line for a path with %, \\ or a line break: ${odd}`);
   const command = [job.node, job.main, 'night', '--dir', job.dir].map(shell).join(' ');
-  // cron reads % as a line break, so it is escaped.
-  return `${minute} ${hour} * * * PATH=${shell(job.path)} ${command} >> ${shell(job.logFile)} 2>&1`.replace(
-    /%/g,
-    '\\%',
-  );
+  return `${minute} ${hour} * * * PATH=${shell(job.path)} ${command} >> ${shell(job.logFile)} 2>&1`;
 }
 
 function xml(text: string): string {

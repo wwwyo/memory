@@ -273,9 +273,11 @@ test('schedule: a launchd agent and a cron line at the configured time', () => {
     '<string>/opt/seahorse/src/local/main.ts</string>\n    <string>night</string>\n    <string>--dir</string>\n    <string>/Users/me/.seahorse</string>',
   );
   expect(launchdLabel('/a')).not.toBe(launchdLabel('/b'));
-  expect(cronLine({ ...job, dir: "/home/o'neil/100% mem" })).toBe(
-    "5 3 * * * PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/seahorse/src/local/main.ts night --dir '/home/o'\\''neil/100\\% mem' >> /Users/me/Library/Logs/x.log 2>&1",
+  expect(cronLine({ ...job, dir: "/home/o'neil/my mem" })).toBe(
+    "5 3 * * * PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /opt/seahorse/src/local/main.ts night --dir '/home/o'\\''neil/my mem' >> /Users/me/Library/Logs/x.log 2>&1",
   );
+  expect(() => cronLine({ ...job, dir: '/home/me/100% mem' })).toThrow('cannot write a cron line');
+  expect(() => cronLine({ ...job, dir: 'C:\\mem' })).toThrow('cannot write a cron line');
 });
 
 test('CLI: `seahorse night` runs the configured model', () => {
