@@ -38,6 +38,10 @@ export interface NightResult {
 }
 
 export function applyNight(memory: Memory, plan: NightPlan): NightResult {
+  return memory.locked(() => applyLocked(memory, plan));
+}
+
+function applyLocked(memory: Memory, plan: NightPlan): NightResult {
   const today = memory.today();
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
@@ -50,10 +54,23 @@ export function applyNight(memory: Memory, plan: NightPlan): NightResult {
   }
   // Check the whole plan before writing anything, so a bad plan leaves the memory as it was.
   for (const name of [...(plan.used ?? []), ...(plan.overwrite ?? []).map((o) => o.name)]) find(name);
+  const rewritten = new Set<string>();
+  for (const change of plan.overwrite ?? []) {
+    if (rewritten.has(change.name)) throw new MemoryError(`fact ${change.name} is overwritten twice`);
+    rewritten.add(change.name);
+    checkTags(change.about);
+    checkTags(change.source);
+  }
+  const named = new Set<string>();
   for (const fresh of plan.add ?? []) {
-    if (fresh.name !== undefined && (!FACT_NAME.test(fresh.name) || known.has(fresh.name))) {
-      throw new MemoryError(`cannot add fact ${fresh.name}`);
+    if (fresh.name !== undefined) {
+      if (!FACT_NAME.test(fresh.name) || known.has(fresh.name) || named.has(fresh.name)) {
+        throw new MemoryError(`cannot add fact ${fresh.name}`);
+      }
+      named.add(fresh.name);
     }
+    checkTags(fresh.about);
+    checkTags(fresh.source);
   }
 
   const overwritten = new Set((plan.overwrite ?? []).map((o) => o.name));
@@ -78,7 +95,7 @@ export function applyNight(memory: Memory, plan: NightPlan): NightResult {
   }
   const added: string[] = [];
   for (const fresh of plan.add ?? []) {
-    const name = fresh.name ?? freeName(today, known);
+    const name = fresh.name ?? freeName(today, known, named);
     if (!FACT_NAME.test(name) || known.has(name)) throw new MemoryError(`cannot add fact ${name}`);
     const fact: Fact = {
       name,
@@ -99,10 +116,18 @@ export function applyNight(memory: Memory, plan: NightPlan): NightResult {
   return { graded, overwritten: overwritten.size, added };
 }
 
-function freeName(day: string, taken: Map<string, Fact>): string {
+function freeName(day: string, taken: Map<string, Fact>, reserved: Set<string>): string {
   for (let i = 1; ; i++) {
     const name = `${day}-${String(i).padStart(3, '0')}.md`;
-    if (!taken.has(name)) return name;
+    if (!taken.has(name) && !reserved.has(name)) return name;
+  }
+}
+
+/** A head list is written as [a, b] on one line, so its values cannot hold commas, brackets or line breaks. */
+function checkTags(values: readonly string[] | undefined): void {
+  for (const value of values ?? []) {
+    if (value.trim() === '' || /[,[\]\r\n]/.test(value))
+      throw new MemoryError(`not a tag or source: ${JSON.stringify(value)}`);
   }
 }
 

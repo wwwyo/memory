@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -80,6 +80,16 @@ test('edit changes SOUL, USER and MEMORY.md only, and USER.md stays within 4,000
   expect(() => memory.edit('AGENTS.md', '', 'x')).toThrow('only SOUL.md');
   expect(() => memory.edit('MEMORY.md', 'no such words', 'x')).toThrow('not found');
   expect(() => memory.edit('USER.md', '', 'あ'.repeat(4_000))).toThrow('at most 4000');
+  expect(existsSync(join(dir, '.lock'))).toBe(false);
+});
+
+test('a lock left by a stopped process is taken over', () => {
+  const { memory, dir } = memoryAt('2026-12-02');
+  mkdirSync(join(dir, '.lock'));
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(join(dir, '.lock'), old, old);
+  expect(memory.log({ kind: 'message', speaker: 'owner', text: 'a' })).toBe('log/2026-12-02.jsonl#L1');
+  expect(existsSync(join(dir, '.lock'))).toBe(false);
 });
 
 test('read numbers lines and stays inside the memory', () => {
@@ -123,5 +133,24 @@ test('a bad plan changes nothing', () => {
   memory.write('facts/cat.md', fact('cat.md', '猫の名前はモチ', 4, '2026-11-28'));
   expect(() => applyNight(memory, { used: ['cat.md', 'missing.md'] })).toThrow('no such fact');
   expect(() => applyNight(memory, { user: 'あ'.repeat(4_001) })).toThrow('at most 4000');
+  const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
+  expect(() =>
+    applyNight(memory, {
+      add: [
+        { ...add, name: 'a.md' },
+        { ...add, name: 'a.md' },
+      ],
+    }),
+  ).toThrow('a.md');
+  expect(() => applyNight(memory, { add: [add, { ...add, about: ['a, b'] }] })).toThrow('not a tag');
+  expect(() =>
+    applyNight(memory, {
+      overwrite: [
+        { name: 'cat.md', text: 'a' },
+        { name: 'cat.md', text: 'b' },
+      ],
+    }),
+  ).toThrow('twice');
+  expect(memory.facts().map((f) => f.name)).toEqual(['cat.md']);
   expect(memory.facts()[0]).toMatchObject({ s: 4, lastUsed: '2026-11-28' });
 });

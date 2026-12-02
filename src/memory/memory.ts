@@ -22,6 +22,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -34,6 +35,9 @@ export const EDITABLE = ['SOUL.md', 'USER.md', 'MEMORY.md'] as const;
 export type Editable = (typeof EDITABLE)[number];
 export const USER_MAX_CHARS = 4_000;
 const READ_LIMIT = 2_000;
+/** How long to wait for another process's write, and when a left-over lock counts as stale. */
+const LOCK_WAIT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
 
 const STARTERS: Record<(typeof ALWAYS)[number], string> = {
   'SOUL.md': '# SOUL\n\nWho the assistant is and how it behaves.\n',
@@ -151,6 +155,10 @@ export class Memory {
     if (!(EDITABLE as readonly string[]).includes(file)) {
       throw new MemoryError(`only ${EDITABLE.join(', ')} can be edited; facts are written at night`);
     }
+    this.locked(() => this.editUnlocked(file, oldString, newString, replaceAll));
+  }
+
+  private editUnlocked(file: string, oldString: string, newString: string, replaceAll: boolean): void {
     const path = join(this.dir, file);
     const before = readFileSync(path, 'utf8');
     let after: string;
@@ -177,9 +185,36 @@ export class Memory {
     const at = this.now();
     const file = `log/${dayOf(at)}.jsonl`;
     const path = join(this.dir, file);
-    appendFileSync(path, `${JSON.stringify({ at: at.toISOString(), ...entry })}\n`, { mode: 0o600 });
-    const lines = readFileSync(path, 'utf8').split('\n').length - 1;
-    return `${file}#L${lines}`;
+    return this.locked(() => {
+      appendFileSync(path, `${JSON.stringify({ at: at.toISOString(), ...entry })}\n`, { mode: 0o600 });
+      const lines = readFileSync(path, 'utf8').split('\n').length - 1;
+      return `${file}#L${lines}`;
+    });
+  }
+
+  /**
+   * Run one write at a time across every seahorse process on this folder: each client may start its own
+   * process, and an edit or a log line number must not be lost to another writing at the same moment.
+   */
+  locked<T>(run: () => T): T {
+    const lock = join(this.dir, '.lock');
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      try {
+        mkdirSync(lock, { mode: 0o700 });
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (Date.now() - statMtime(lock) > LOCK_STALE_MS) rmSync(lock, { recursive: true, force: true });
+        else if (Date.now() > deadline) throw new MemoryError('the memory is busy; try again');
+        else Atomics.wait(SLEEP, 0, 0, 10);
+      }
+    }
+    try {
+      return run();
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+    }
   }
 
   /** Write a file whole (write then rename, so no reader sees half of it). Paths are relative to the folder. */
@@ -206,6 +241,16 @@ export class Memory {
     } catch (error) {
       console.error(`seahorse: could not record "${message}" in Git: ${(error as Error).message}`);
     }
+  }
+}
+
+const SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
+function statMtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return Date.now();
   }
 }
 
