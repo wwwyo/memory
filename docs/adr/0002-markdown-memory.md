@@ -1,6 +1,6 @@
 # 0002: Markdown memory, searched with rg, written at night
 
-Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds. The always-in-context files are changed by [0003](0003-notes-as-resources.md).
+Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds. The always-in-context files are changed by [0003](0003-notes-as-resources.md), and who runs dreaming by [0004](0004-dreaming-run-by-the-client.md).
 
 ## Context
 
@@ -22,5 +22,5 @@ The owner's design for the memory keeps knowledge as plain Markdown that a perso
 
 - The memory is files the owner can read, grep, edit by hand and back up with Git.
 - `rg` is reimplemented in JavaScript over facts/ only: JavaScript regex syntax and a subset of options, so no external binary and no way to reach other files or run commands (`--pre`).
-- How dreaming judges and when it runs: [0004](0004-night-model-and-trigger.md). `applyNight` applies a night's decisions; `seahorse log` lets a client add conversation to the raw log.
+- Who judges and when dreaming runs: [0004](0004-dreaming-run-by-the-client.md). `applyNight` applies a day's decisions; `seahorse log` lets a client add conversation to the raw log.
 - There is no hosted code. Hosting later needs storage for a folder per account, Git history, and the nightly job.

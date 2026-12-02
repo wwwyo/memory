@@ -53,7 +53,15 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   const dir = tempDir();
   const a = await stdioClient(dir, 'client-a');
   const b = await stdioClient(dir, 'client-b');
-  expect((await a.listTools()).tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
+  expect((await a.listTools()).tools.map((t) => t.name).sort()).toEqual([
+    'dream_abort',
+    'dream_apply',
+    'dream_begin',
+    'dream_status',
+    'edit',
+    'read',
+    'rg',
+  ]);
   expect((await a.listResources()).resources.map((r) => r.uri)).toEqual([
     'seahorse:///USER.md',
     'seahorse:///MEMORY.md',
@@ -68,7 +76,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   expect((resource.contents[0] as { text: string }).text).toContain('- 猫の名前はモチ');
   expect(existsSync(join(dir, 'SOUL.md')) || existsSync(join(dir, 'AGENTS.md'))).toBe(false);
 
-  // Facts come from the nightly job; here one is put in place by hand.
+  // Facts come from dreaming; here one is put in place by hand.
   new Memory(dir).write('facts/cat.md', FACT);
   expect(firstText(await b.callTool({ name: 'rg', arguments: { args: ['モチ'] } }))).toBe(
     'facts/cat.md:9:猫の名前はモチ\n',
@@ -159,7 +167,15 @@ test('local HTTP answers MCP on 127.0.0.1 with the token', async () => {
   const res = await post(port, { Authorization: 'Bearer test-token' });
   expect(res.status).toBe(200);
   const body = (await res.json()) as { result: { tools: { name: string }[] } };
-  expect(body.result.tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
+  expect(body.result.tools.map((t) => t.name).sort()).toEqual([
+    'dream_abort',
+    'dream_apply',
+    'dream_begin',
+    'dream_status',
+    'edit',
+    'read',
+    'rg',
+  ]);
 });
 
 test('local HTTP refuses a wrong token, a missing token, web pages and other host names', async () => {

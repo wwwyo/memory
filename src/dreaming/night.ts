@@ -1,12 +1,12 @@
-// Dreaming: the nightly job inside seahorse that turns the day's raw log into facts. It is not an MCP tool.
+// Dreaming: turning a day of raw log into facts. The only way facts are written.
 //
-// Each night it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
+// For each day it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
 // corrected facts, (3) adds new facts and merges events, (4) updates every graded fact's S and D, and
 // (5) rewrites USER.md and MEMORY.md. Nothing is deleted.
 //
-// Steps 1, 3 and 5 need judgment: reading a conversation and deciding what changed. That sits behind the
-// Dreamer interface (dreamer.ts asks a model, model.ts says which one). applyNight does the rest, the same
-// way every night, and checks the whole plan before it writes anything.
+// Steps 1, 3 and 5 need judgment: reading a conversation and deciding what changed. A client's model does
+// that and answers with a NightPlan (dream.ts, plan.ts). applyNight does the rest, the same way every time,
+// and checks the whole plan before it writes anything.
 
 import { daysBetween, FACT_NAME, type Fact } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, initial, review } from '../memory/fsrs.ts';
@@ -24,11 +24,6 @@ export interface NightPlan {
   user?: string;
   /** The new MEMORY.md. */
   memory?: string;
-}
-
-/** Reads a day of raw log and the memory, and decides the night's plan. */
-export interface Dreamer {
-  plan(input: { day: string; memory: Memory }): Promise<NightPlan>;
 }
 
 export interface NightResult {

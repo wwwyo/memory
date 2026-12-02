@@ -11,14 +11,14 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、resource は 2 つ、持ち主は 1 人。夜のジョブは条件がそろうと動き、1 日ずつモデルに判断させる。事実が「使われた」をどう数えるかはまだ決めていない。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。会話のためのツールが 3 つと resource が 2 つ、dreaming のための prompt が 1 つとツールが 4 つ、持ち主は 1 人。dreaming はクライアントが動かし、1 日ずつクライアント自身のモデルが判断する。事実が「使われた」をどう数えるかはまだ決めていない。ホスティング版は後で用意する。
 
 ## 覚え方
 
 - **自分が持つただのファイル。** 事実は Markdown で、1 ファイルに 1 つ、平らな 1 つのフォルダに置く。読める、grep できる、バックアップできる。前の版は全部 Git が持つ。
 - **永遠に持つ。** 会話とツールの呼び出しの生ログは追記だけで、何も消さない。見るための画面は無く、AI に話しかけて使う。
 - **コードのように探す。** AI は `rg`（ripgrep と同じ引数と出力）で事実を探し、言い換えながら何度も探す。当たった事実は思い出しやすい順に並ぶ。埋め込みや意味での検索は使わない。
-- **寝ているあいだに書く。** 昼に増えるのは生ログだけ。夜に dreaming がその日を事実にする。事実を足し、訂正されたものを上書きし、`USER.md` と `MEMORY.md` を書き直す。
+- **寝ているあいだに書く。** 昼に増えるのは生ログだけ。あとで dreaming が過ぎた日を 1 日ずつ事実にする。事実を足し、訂正されたものを上書きし、`USER.md` と `MEMORY.md` を書き直す。いつ dream するかはクライアントが決める。記憶がどこで使われているかを知っているのはクライアントだけだから。
 - **忘れる＝上書き。** 人と話すときと同じように言い直せばよい。事実はその場で書き直され、前の中身は Git に残る。削除の命令は無い。
 - **強さは FSRS。** 使って訂正されなかった事実は強まり（Good）、訂正されたものは弱まり（Again）、使わない事実は残したまま順位だけ下がる。「忘れないで」は最初から強い（Easy）。[src/memory/fsrs.ts](../src/memory/fsrs.ts) を参照。
 - **出どころつきで、話した言語のまま。** どの事実も元になった生ログの行を指し、言った通りに持つ。翻訳しない。
@@ -29,12 +29,11 @@
 
 | 場所 | 中身 | 書くもの |
 | --- | --- | --- |
-| `USER.md` | AI が毎回知っておくべき自分のこと。4,000 字まで。会話の頭で読み込む MCP の resource。 | 毎晩書き直す。AI も `edit` できる |
-| `MEMORY.md` | いちばん大事なことの要約と目次。MCP の resource。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
-| `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | 夜のジョブだけ |
+| `USER.md` | AI が毎回知っておくべき自分のこと。4,000 字まで。会話の頭で読み込む MCP の resource。 | dream のたびに書き直す。AI も `edit` できる |
+| `MEMORY.md` | いちばん大事なことの要約と目次。MCP の resource。探す前に読む。 | dream のたびに書き直す。AI も `edit` できる |
+| `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | dreaming だけ |
 | `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込み、クライアントが始めたセッションを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
-| `config.json` | 夜の設定: 動く条件とモデル。無くてもよい。 | 自分 |
-| `night.json` | 夜が事実にし終えた最後の日と、その時刻。 | 夜のジョブ |
+| `night.json` | dreaming が事実にし終えた最後の日と、その時刻。 | dreaming |
 
 事実のファイル:
 
@@ -94,7 +93,7 @@ pnpm start:http                    # http://127.0.0.1:8791/mcp（--port で変�
 
 ### 会話を生ログに足す
 
-ツールは自分の呼び出しを記録する。夜のジョブに会話も渡すには、クライアントが 1 行に 1 つの JSON で流し込む:
+ツールは自分の呼び出しを記録する。dreaming に会話も渡すには、クライアントが 1 行に 1 つの JSON で流し込む:
 
 ```bash
 echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-client"}' \
@@ -103,29 +102,16 @@ echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-cl
 
 1 行ずつ、言った通りに時刻つきで追記され、どこに入ったか（`log/<日付>.jsonl#L<行>`）を出す。形の崩れた行が 1 つでもあれば、何も追記しない。
 
-### 夜を動かす
+### dream する
 
-夜は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、モデルに判断させ、答えを確かめてから事実を書く。今日のログは後の夜に回す。失敗した日は次にやり直す。
+dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、事実を書く。今日のログは後の dream に回す。seahorse は dream のやり方を定め、結果を確かめるだけで、自分ではモデルを起動せず、決まった時刻にも動かない。クライアントが、自分の決めたときに、自分のモデルで、MCP を通して動かす:
 
-決まった時刻ではなく、条件がそろったときに動く: 前回の dream から 24 時間以上たち、その間に 5 セッション以上使われていて（クライアントが MCP でつなぐたびに 1 セッション）、ほかで dream が動いていないとき。クライアントがセッションを始めるたびにこれを確かめ、そろっていれば夜を別のプロセスとして裏で始めるので、返答は待たされない。夜の出力は記憶のフォルダの隣のファイル（既定は `~/.seahorse-night.log`）に書く。手で動かすとき:
+1. `dream_status` が、前回 dream した時刻、それから始まったセッションの数（クライアントが MCP でつなぐたびに 1 セッション）、待っている過去の日、ほかで dream が動いているかを返す。クライアントはこれを見て、いま dream するかを決める。たとえば十分使われたあと 1 日 1 回。
+2. `dream_begin` が dream を押さえ、待っているいちばん古い日を渡す: トークン、指示、その日の材料（引用する行番号つきの生ログ、`USER.md`、`MEMORY.md`、事実）。
+3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。seahorse は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
+4. 待っている日があれば、次を begin する。
 
-```bash
-node /absolute/path/to/seahorse/src/local/main.ts night            # まだ夢にしていない日をすべて
-node /absolute/path/to/seahorse/src/local/main.ts night --if-due   # 条件がそろっているときだけ
-```
-
-記憶のフォルダの `config.json` で、モデルと条件を選ぶ。無ければ:
-
-```json
-{ "dreaming": { "after": { "hours": 24, "sessions": 5 }, "model": { "kind": "claude-code" } } }
-```
-
-| `model` | 判断するもの |
-| --- | --- |
-| `{ "kind": "claude-code", "model"?: "sonnet", "command"?: "claude" }` | Claude Code をヘッドレス（`claude -p`。クライアントが `PATH` なしで seahorse を起動するなら `command` に絶対パスを書く）で動かす。このマシンでいまログインしているやり方のままなので、自分のサブスクリプションで動く。従量課金に切り替わらないよう `ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` を環境から外し、ツールなし、MCP サーバーなし、Claude Code の設定なしで、空のフォルダで動かす。 |
-| `{ "kind": "local", "url": "http://127.0.0.1:11434/v1", "model": "..." }` | このマシンのモデル。OpenAI 互換の chat completions API（llama.cpp、LM Studio、Ollama など）。記憶をマシンの外に出さないよう、URL はこのマシンに限る。 |
-
-モデルにはその日のログ、`USER.md`、`MEMORY.md`、事実を渡し、計画を JSON で答えさせる。書く前に計画を確かめる: 形と、出どころがすべてその日のログの行であること。
+`dream` prompt が、この手順をクライアントのモデルに渡す。dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
 
 ## ツール
 
@@ -133,12 +119,17 @@ node /absolute/path/to/seahorse/src/local/main.ts night --if-due   # 条件が�
 | --- | --- |
 | `rg` | ripgrep と同じ引数（`["-i", "tomato"]`、`-l`、`-c`、`-C 2`、`-w`、`-g` など）で `facts/` を探し、ripgrep と同じ形で出す。ファイルは思い出しやすい順。 |
 | `read` | `USER.md`、`MEMORY.md`、事実、生ログの行を、行番号つきで読む。 |
-| `edit` | `USER.md`、`MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、夜に事実になる。 |
+| `edit` | `USER.md`、`MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、dreaming で事実になる。 |
+| `dream_status`、`dream_begin`、`dream_apply`、`dream_abort` | dreaming。クライアントが動かす（[dream する](#dream-する)を参照）。生ログには残さない。 |
 
 | resource | 中身 |
 | --- | --- |
 | `seahorse:///USER.md` | `USER.md` の全文。 |
 | `seahorse:///MEMORY.md` | `MEMORY.md` の全文。 |
+
+| prompt | 中身 |
+| --- | --- |
+| `dream` | dreaming の手順。クライアントのモデルに渡す。 |
 
 MCP の resource を毎回の会話に読み込めるクライアントは、両方を読み込む。サーバーの instructions でも、載っていなければ `read` で読むよう AI に頼んでいる。アシスタントが誰でどう振る舞うかはクライアントが持つもので、記憶の役目ではないので、seahorse は人格のファイルを持たない。記憶の使い方は、サーバーの MCP の instructions として渡す。
 
@@ -154,7 +145,7 @@ pnpm check                       # Biome の lint と format の確認。pnpm fo
 pnpm typecheck && pnpm test
 ```
 
-記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 夜の判断と動く条件: [docs/adr/0004-night-model-and-trigger.md](adr/0004-night-model-and-trigger.md)。
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。
 
 ## ホスティング（後で）
 

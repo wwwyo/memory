@@ -1,15 +1,10 @@
 #!/usr/bin/env node
 // seahorse on your own machine: one process over one folder of Markdown files, kept in Git.
-import { spawn } from 'node:child_process';
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { loadConfig } from '../dreaming/config.ts';
-import { modelDreamer } from '../dreaming/dreamer.ts';
-import { modelFor } from '../dreaming/model.ts';
-import { dreamDue, runNights } from '../dreaming/run.ts';
 import { buildServer } from '../mcp/server.ts';
 import { Memory } from '../memory/memory.ts';
 import { startHttp } from './http.ts';
@@ -23,14 +18,11 @@ const USAGE = `Usage:
   seahorse log [--dir <path>]                 append conversation to the raw log: one JSON object per
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
-  seahorse night [--dir <path>] [--if-due]    dream every day of raw log not dreamed yet, up to yesterday;
-                                              with --if-due only when it is due (see below)
 
-The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Its config.json picks the model and
-when the night is due: by default 24 hours after the last dream once 5 sessions have started since, checked
-each time a client starts a session; the night then runs in the background.`;
+The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
+into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
 
-const MODES = ['stdio', 'http', 'log', 'night'];
+const MODES = ['stdio', 'http', 'log'];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -39,7 +31,6 @@ async function main(argv: string[]): Promise<void> {
     options: {
       dir: { type: 'string' },
       port: { type: 'string' },
-      'if-due': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -76,60 +67,21 @@ async function main(argv: string[]): Promise<void> {
     appendConversation(memory, readFileSync(0, 'utf8'));
     return;
   }
-  if (mode === 'night') {
-    const config = loadConfig(dir);
-    if (values['if-due'] && !dreamDue(memory, config.dreaming.after)) return;
-    const done = await runNights(memory, modelDreamer(modelFor(config.dreaming.model)), (day) =>
-      console.error(
-        `seahorse: dreamed ${day.day}: ${day.added.length} added, ${day.overwritten} overwritten, ${day.graded} graded`,
-      ),
-    );
-    if (done.length === 0) console.error('seahorse: nothing to dream');
-    return;
-  }
-
-  const onSession = () => startNightIfDue(dir, memory);
   const shutdown = () => process.exit(0);
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
   if (mode === 'stdio') {
-    await buildServer(memory, { onSession }).connect(new StdioServerTransport());
+    await buildServer(memory).connect(new StdioServerTransport());
     process.stdin.on('end', shutdown);
     console.error(`seahorse: stdio, memory at ${dir}`);
     return;
   }
 
-  const server = await startHttp({ port, token, memory, onSession });
+  const server = await startHttp({ port, token, memory });
   const address = server.address();
   const actual = typeof address === 'object' && address ? address.port : port;
   console.error(`seahorse: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
-}
-
-/**
- * Start the night in the background when it is due. It runs as its own process, apart from the client's
- * session, so a slow model never holds up an answer; it checks again under its own lock before it starts.
- */
-function startNightIfDue(dir: string, memory: Memory): void {
-  let due: boolean;
-  try {
-    due = dreamDue(memory, loadConfig(dir).dreaming.after);
-  } catch (error) {
-    console.error(`seahorse: cannot tell whether the night is due: ${(error as Error).message}`);
-    return;
-  }
-  if (!due) return;
-  // Its messages go next to the memory folder, not into it (the folder is the memory, kept in Git).
-  const out = openSync(join(dirname(dir), `${basename(dir)}-night.log`), 'a', 0o600);
-  try {
-    spawn(process.execPath, [resolve(import.meta.filename), 'night', '--if-due', '--dir', dir], {
-      detached: true,
-      stdio: ['ignore', out, out],
-    }).unref();
-    console.error('seahorse: the night is due; dreaming in the background');
-  } finally {
-    closeSync(out);
-  }
 }
 
 /** Check every line first, then append them all, so a bad line leaves the raw log untouched. */

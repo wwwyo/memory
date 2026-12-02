@@ -3,7 +3,7 @@
 // Every fact carries a stability S (days until recall drops to 90%) and a difficulty D (1..10).
 // Retrievability R, the chance it can still be recalled, follows from S and the days since it was last used:
 //   R = (1 + 19/81 × days ÷ S) ^ −0.5        so R = 90% when days = S.
-// The nightly job grades each fact: used and not corrected is Good, corrected is Again (the fact is
+// Dreaming grades each fact: used and not corrected is Good, corrected is Again (the fact is
 // overwritten), a fact the owner asked to keep starts at Easy. Facts that are not used are never graded:
 // their R falls with time and they sink in the ranking, but nothing is deleted.
 

@@ -14,11 +14,9 @@ export interface LocalHttpOptions {
   /** The bearer token clients send. Without one every request is refused. */
   token: string | undefined;
   memory: Memory;
-  /** Called after a client starts a session. */
-  onSession?: () => void;
 }
 
-export async function startHttp({ port, token, memory, onSession }: LocalHttpOptions): Promise<Server> {
+export async function startHttp({ port, token, memory }: LocalHttpOptions): Promise<Server> {
   const server = createServer(async (req, res) => {
     const actualPort = (server.address() as AddressInfo).port;
     const refusal = refuse(req, actualPort);
@@ -40,7 +38,7 @@ export async function startHttp({ port, token, memory, onSession }: LocalHttpOpt
         headers: toHeaders(req),
         body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
       });
-      const response = await handleRequest(request, token, (mcp) => handleMcp(mcp, memory, { onSession }));
+      const response = await handleRequest(request, token, (mcp) => handleMcp(mcp, memory));
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) {

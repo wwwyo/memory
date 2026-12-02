@@ -1,0 +1,211 @@
+// Dreaming, run by a client. seahorse defines the procedure and keeps the memory; the client decides when to
+// dream (only it knows where the memory is used) and its own model does the judging. Over MCP the client:
+//
+//   1. reads dreamStatus: when the memory last dreamed, how many sessions have started since, which past days
+//      of raw log are waiting, and whether another dream is running;
+//   2. calls beginDream: it holds the dream and gets a token, the oldest waiting day and that day's material;
+//   3. judges the day and calls applyDream with the token and its plan, or abortDream to give up;
+//   4. goes back to 2 while days are waiting.
+//
+// Today's log is still growing, so it waits for a later dream. night.json in the memory folder remembers the
+// last day done and when, written in the same lock and commit as that day's facts, so no day is dreamed twice
+// or skipped. Two dreams at once would judge the same day twice, so a dream holds .night, a file with its token,
+// from begin to apply or abort. A client that dies leaves it behind; after an hour it no longer counts.
+
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { dayOf } from '../memory/fact.ts';
+import { type Memory, MemoryError } from '../memory/memory.ts';
+import { applyNight, type NightPlan, type NightResult } from './night.ts';
+import { checkSources, INSTRUCTIONS, material } from './plan.ts';
+
+export const STATE_FILE = 'night.json';
+export const LOCK_FILE = '.night';
+/** A dream that has held the lock this long has died. */
+const LOCK_STALE_MS = 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** What a client needs to decide whether to dream now. */
+export interface DreamStatus {
+  /** When the memory last dreamed (ISO time), or null before the first dream. */
+  last_dream: string | null;
+  /** The last day of raw log turned into facts, or null. */
+  dreamed_through: string | null;
+  /** Sessions started since the last dream (before any dream, all of them). */
+  sessions_since: number;
+  /** Past days of raw log not dreamed yet, oldest first. */
+  days_waiting: string[];
+  /** Whether another dream holds the memory now. */
+  running: boolean;
+}
+
+export interface DreamStart {
+  token: string;
+  day: string;
+  instructions: string;
+  material: string;
+}
+
+export interface DayDone extends NightResult {
+  day: string;
+  /** Days still waiting after this one. */
+  days_waiting: string[];
+}
+
+interface State {
+  through?: string;
+  at?: string;
+}
+
+interface Lock {
+  token: string;
+  day: string;
+}
+
+export function dreamStatus(memory: Memory): DreamStatus {
+  const state = readState(memory);
+  const since = state.at ?? firstEvent(memory);
+  return {
+    last_dream: state.at ?? null,
+    dreamed_through: state.through ?? null,
+    sessions_since: since === undefined ? 0 : sessionsSince(memory, since, state.at === undefined),
+    days_waiting: daysToDream(memory),
+    running: heldLock(memory) !== undefined,
+  };
+}
+
+/** Hold the dream and hand out the oldest waiting day. */
+export function beginDream(memory: Memory): DreamStart {
+  const day = daysToDream(memory)[0];
+  if (day === undefined) throw new MemoryError('nothing to dream: no past day of raw log is waiting');
+  const lock: Lock = { token: randomUUID(), day };
+  takeLock(memory, lock);
+  return { token: lock.token, day, instructions: INSTRUCTIONS, material: material(memory, day) };
+}
+
+/**
+ * Check the plan against the held day and apply it. A plan that fails changes nothing and keeps the dream held,
+ * so the client can fix it and try again, or abort.
+ */
+export function applyDream(memory: Memory, token: string, plan: NightPlan): DayDone {
+  const lock = ownLock(memory, token);
+  if (!daysToDream(memory).includes(lock.day)) {
+    releaseLock(memory);
+    throw new MemoryError(`${lock.day} is already dreamed`);
+  }
+  checkSources(memory, lock.day, plan);
+  // The day is marked done together with its facts, so a day is not dreamed twice.
+  const state: State = { through: lock.day, at: memory.now().toISOString() };
+  const result = applyNight(memory, plan, lock.day, { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` });
+  releaseLock(memory);
+  return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
+}
+
+/** Give the dream up; its day stays waiting. */
+export function abortDream(memory: Memory, token: string): void {
+  ownLock(memory, token);
+  releaseLock(memory);
+}
+
+/** Days with a raw log, after the last day done and before today, oldest first. */
+export function daysToDream(memory: Memory): string[] {
+  const { through } = readState(memory);
+  const today = memory.today();
+  return logDays(memory).filter((day) => day < today && (through === undefined || day > through));
+}
+
+function takeLock(memory: Memory, lock: Lock): void {
+  const path = join(memory.dir, LOCK_FILE);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(path, `${JSON.stringify(lock)}\n`, { flag: 'wx', mode: 0o600 });
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (heldLock(memory) !== undefined) break;
+      // A dead dream's lock: move it aside first, so two clients cannot both remove a lock and both take it.
+      try {
+        renameSync(path, `${path}.${randomUUID()}`);
+      } catch {}
+      for (const name of readdirSync(memory.dir)) {
+        if (name.startsWith(`${LOCK_FILE}.`)) rmSync(join(memory.dir, name), { force: true });
+      }
+    }
+  }
+  throw new MemoryError('another dream is running; try again later');
+}
+
+/** The lock a live dream holds, if any. */
+function heldLock(memory: Memory): Lock | undefined {
+  const path = join(memory.dir, LOCK_FILE);
+  try {
+    if (Date.now() - statSync(path).mtimeMs >= LOCK_STALE_MS) return undefined;
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Lock>;
+    if (typeof raw.token === 'string' && typeof raw.day === 'string') return { token: raw.token, day: raw.day };
+  } catch {}
+  return undefined;
+}
+
+function ownLock(memory: Memory, token: string): Lock {
+  const lock = heldLock(memory);
+  if (lock === undefined || lock.token !== token) {
+    throw new MemoryError('this dream is not running (it ended or was given up); start one with dream_begin');
+  }
+  return lock;
+}
+
+function releaseLock(memory: Memory): void {
+  rmSync(join(memory.dir, LOCK_FILE), { force: true });
+}
+
+function readState(memory: Memory): State {
+  const path = join(memory.dir, STATE_FILE);
+  if (!existsSync(path)) return {};
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+  return {
+    through: typeof raw.through === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.through) ? raw.through : undefined,
+    at: typeof raw.at === 'string' && !Number.isNaN(Date.parse(raw.at)) ? raw.at : undefined,
+  };
+}
+
+function logDays(memory: Memory): string[] {
+  return readdirSync(join(memory.dir, 'log'))
+    .map((name) => /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1])
+    .filter((day): day is string => day !== undefined)
+    .sort();
+}
+
+function events(memory: Memory, day: string): { at?: unknown; kind?: unknown }[] {
+  return readFileSync(join(memory.dir, 'log', `${day}.jsonl`), 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as { at?: unknown; kind?: unknown }];
+      } catch {
+        return [];
+      }
+    });
+}
+
+function firstEvent(memory: Memory): string | undefined {
+  const first = logDays(memory)[0];
+  const at = first === undefined ? undefined : events(memory, first)[0]?.at;
+  return typeof at === 'string' ? at : undefined;
+}
+
+/** Sessions after `since` (or at it, when it is the memory's first event). */
+function sessionsSince(memory: Memory, since: string, inclusive: boolean): number {
+  const start = Date.parse(since);
+  // A log file holds one local day; the day before is read too, in case `since` falls near midnight.
+  const from = dayOf(new Date(start - 24 * HOUR_MS));
+  return logDays(memory)
+    .filter((day) => day >= from)
+    .flatMap((day) => events(memory, day))
+    .filter((event) => {
+      if (event.kind !== 'session' || typeof event.at !== 'string') return false;
+      const at = Date.parse(event.at);
+      return inclusive ? at >= start : at > start;
+    }).length;
+}

@@ -9,14 +9,14 @@
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
-> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and two resources, one owner. The night runs once it is due and asks a model to judge each day; how a use of a fact is counted is not decided yet. A hosted version comes later.
+> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and two resources for conversations, and a prompt and four tools for dreaming, one owner. Dreaming is run by your client, whose own model judges each day; how a use of a fact is counted is not decided yet. A hosted version comes later.
 
 ## How it remembers
 
 - **Plain files you own.** Facts are Markdown, one fact per file, in one flat folder. Read them, grep them, back them up. Git keeps every earlier version.
 - **Forever.** The raw log of conversation and tool calls is append-only. Nothing is deleted. There is no screen for browsing it; you talk to your AI.
 - **Searched like code.** Your AI searches facts with `rg`, ripgrep's arguments and output, rephrasing as it goes. Matching facts come most-retrievable first. No embeddings, no semantic search.
-- **Written while you sleep.** During the day only the raw log grows. At night, dreaming turns the day into facts: it adds them, overwrites the ones you corrected, and rewrites `USER.md` and `MEMORY.md`.
+- **Written while you sleep.** During the day only the raw log grows. Later, dreaming turns each past day into facts: it adds them, overwrites the ones you corrected, and rewrites `USER.md` and `MEMORY.md`. Your client decides when to dream, since only it knows where the memory is used.
 - **Forgetting is overwriting.** Correct yourself the way you would with a person. The fact is rewritten in place; Git keeps what it said before. No delete command.
 - **Strength from FSRS.** A fact used without correction gets stronger (Good), a corrected one weaker (Again), and an unused one is kept but sinks in the ranking. Something you ask it not to forget starts strong (Easy). See [src/memory/fsrs.ts](src/memory/fsrs.ts).
 - **Grounded and in your language.** Every fact points to the raw log lines it came from, kept exactly as said. Nothing is translated.
@@ -27,12 +27,11 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 
 | Path | What it holds | Who writes it |
 | --- | --- | --- |
-| `USER.md` | What your AIs should always know about you, at most 4,000 characters. An MCP resource to load at the start of each conversation. | Rewritten every night; your AI may `edit` it |
-| `MEMORY.md` | The most important points and a table of contents. An MCP resource; read before searching. | Rewritten every night; your AI may `edit` it |
-| `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | The nightly job only |
+| `USER.md` | What your AIs should always know about you, at most 4,000 characters. An MCP resource to load at the start of each conversation. | Rewritten when it dreams; your AI may `edit` it |
+| `MEMORY.md` | The most important points and a table of contents. An MCP resource; read before searching. | Rewritten when it dreams; your AI may `edit` it |
+| `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | Dreaming only |
 | `log/<day>.jsonl` | The raw log: conversation, every tool call, every read of a resource and every session a client starts, one JSON line each. Append-only. | seahorse and `seahorse log` |
-| `config.json` | Your settings for the night: when it is due and the model. Optional. | You |
-| `night.json` | The last day the night has turned into facts, and when. | The nightly job |
+| `night.json` | The last day dreaming has turned into facts, and when. | Dreaming |
 
 A fact file:
 
@@ -92,7 +91,7 @@ It listens on 127.0.0.1 only, and refuses any request without the token, with an
 
 ### Add conversation to the raw log
 
-The tools record their own calls. To give the nightly job the conversation too, a client pipes it in, one JSON object per line:
+The tools record their own calls. To give dreaming the conversation too, a client pipes it in, one JSON object per line:
 
 ```bash
 echo '{"speaker":"owner","text":"I water the tomatoes every morning","client":"my-client"}' \
@@ -101,29 +100,16 @@ echo '{"speaker":"owner","text":"I water the tomatoes every morning","client":"m
 
 Each line is appended as said, with the time; seahorse prints where it went (`log/<day>.jsonl#L<n>`). If any line is malformed, nothing is appended.
 
-### Run the night
+### Dream
 
-The night reads each day of raw log it has not dreamed yet, up to yesterday, asks a model to judge it, checks the answer and writes the facts. Today's log waits for a later night. A day that fails is tried again next time.
+Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. seahorse defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through MCP:
 
-It runs when it is due, not at a fixed time: at least 24 hours since the last dream, at least 5 sessions since then (each MCP connection a client makes is one session), and no other dream running. seahorse checks this each time a client starts a session, and when it is due starts the night as a separate process in the background, so no answer waits for it. Its messages go to a file next to the memory folder (`~/.seahorse-night.log` by default). To dream now, by hand:
+1. `dream_status` says when the memory last dreamed, how many sessions have started since (each MCP connection a client makes is one session), which past days are waiting, and whether another dream is running. Your client decides from this whether to dream now, for example once a day after enough use.
+2. `dream_begin` holds the dream and hands out the oldest waiting day: a token, the instructions, and the day's material (the raw log with the line references to cite, `USER.md`, `MEMORY.md` and the facts).
+3. Your client's model judges the day and calls `dream_apply` with the token and its plan. seahorse checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
+4. While days are waiting, it begins the next.
 
-```bash
-node /absolute/path/to/seahorse/src/local/main.ts night            # every day not dreamed yet
-node /absolute/path/to/seahorse/src/local/main.ts night --if-due   # only if it is due
-```
-
-`config.json` in the memory folder picks the model and when the night is due. Without it:
-
-```json
-{ "dreaming": { "after": { "hours": 24, "sessions": 5 }, "model": { "kind": "claude-code" } } }
-```
-
-| `model` | Who judges |
-| --- | --- |
-| `{ "kind": "claude-code", "model"?: "sonnet", "command"?: "claude" }` | Claude Code run headless (`claude -p`; give `command` as an absolute path if your client starts seahorse without it on `PATH`), signed in the way it already is on your machine, so it uses your own subscription. seahorse removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from its environment so it never switches to pay-per-use, and runs it with no tools, no MCP servers and none of your Claude Code settings, in an empty folder. |
-| `{ "kind": "local", "url": "http://127.0.0.1:11434/v1", "model": "..." }` | A model on your machine behind an OpenAI-compatible chat completions API (llama.cpp, LM Studio, Ollama and others). The URL must be on this machine, so the memory does not leave it. |
-
-The model gets the day's log, `USER.md`, `MEMORY.md` and the facts, and answers with a plan as JSON. seahorse checks the plan before writing anything: its shape, and that every source is a line of that day's log.
+The `dream` prompt gives a client's model these steps. Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
 
 ## Tools
 
@@ -131,12 +117,17 @@ The model gets the day's log, `USER.md`, `MEMORY.md` and the facts, and answers 
 | --- | --- |
 | `rg` | Searches `facts/` with ripgrep's arguments (`["-i", "tomato"]`, `-l`, `-c`, `-C 2`, `-w`, `-g` and more) and prints ripgrep's output. Files come most-retrievable first. |
 | `read` | Reads `USER.md`, `MEMORY.md`, a fact, or raw log lines, numbered. |
-| `edit` | Replaces text in `USER.md` or `MEMORY.md`; an empty `old_string` appends. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and the night turns it into a fact. |
+| `edit` | Replaces text in `USER.md` or `MEMORY.md`; an empty `old_string` appends. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and dreaming turns it into a fact. |
+| `dream_status`, `dream_begin`, `dream_apply`, `dream_abort` | Dreaming, run by your client (see [Dream](#dream)). Not kept in the raw log. |
 
 | Resource | What it holds |
 | --- | --- |
 | `seahorse:///USER.md` | `USER.md`, whole. |
 | `seahorse:///MEMORY.md` | `MEMORY.md`, whole. |
+
+| Prompt | What it holds |
+| --- | --- |
+| `dream` | The steps of dreaming, for your client's model. |
 
 A client that can load MCP resources into every conversation should load both; the server's instructions also ask the AI to read them with `read` when they are not there. Who your assistant is and how it behaves are your client's to keep, not the memory's, so seahorse has no persona file. How to use the memory comes with the server as its MCP instructions.
 
@@ -152,7 +143,7 @@ pnpm check                       # Biome lint + format check; pnpm format writes
 pnpm typecheck && pnpm test
 ```
 
-Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). How the night judges and when it runs: [docs/adr/0004-night-model-and-trigger.md](docs/adr/0004-night-model-and-trigger.md).
+Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md).
 
 ## Hosted (later)
 
