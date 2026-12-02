@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "start": "node src/local/main.ts",
+    "start:http": "node src/local/main.ts http",
+    "hosted:dev": "wrangler dev",
     "build": "wrangler deploy --dry-run --outdir dist",
     "lint": "biome lint .",
     "format": "biome format --write .",
@@ -21,5 +23,8 @@
     "typescript": "7.0.2",
     "vitest": "5.1.1",
     "wrangler": "4.166.0"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

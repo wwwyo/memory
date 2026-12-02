@@ -1,5 +1,6 @@
-// Worker entry. Only POST /mcp, behind a bearer token.
-import { handleRequest } from './http.ts';
+// Hosted adapter: a Cloudflare Worker entry. Not the main way to run seahorse (that is src/local/).
+// Only POST /mcp, behind a bearer token.
+import { handleRequest } from '../http.ts';
 
 export { MemoryVault } from './vault.ts';
 
@@ -8,7 +9,7 @@ interface Secrets {
   SEAHORSE_TOKEN?: string;
 }
 
-/** Single owner for now: every request reaches the same vault. Accounts come with selling it. */
+/** Single owner for now: every request reaches the same vault. */
 const OWNER = 'owner';
 
 export default {
