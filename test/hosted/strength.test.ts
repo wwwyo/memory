@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { BASE_HALF_LIFE_MS, strength } from '../src/memory/strength.ts';
+import { BASE_HALF_LIFE_MS, strength } from '../../src/hosted/memory/strength.ts';
 
 test('a memory used just now is held at full strength', () => {
   expect(strength({ now: 1000, lastUsedAt: 1000, uses: 0 })).toBe(1);

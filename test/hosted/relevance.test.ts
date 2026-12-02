@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { relevance } from '../src/memory/relevance.ts';
+import { relevance } from '../../src/hosted/memory/relevance.ts';
 
 test('matches Japanese without word boundaries', () => {
   expect(relevance('猫の手術', '来週の火曜に猫の手術がある')).toBe(1);

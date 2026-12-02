@@ -1,9 +1,10 @@
-// Optional local HTTP: the same Streamable HTTP endpoint as the hosted adapter, for clients that take a URL.
+// Optional local HTTP: a Streamable HTTP endpoint for clients that take a URL instead of starting a process.
 // It listens on 127.0.0.1 only and checks the Host, the Origin and the bearer token on every request.
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { handleRequest } from '../http.ts';
-import type { MemoryStore } from '../memory/model.ts';
+import { handleMcp } from '../mcp/server.ts';
+import type { Memory } from '../memory/memory.ts';
 
 const HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -12,10 +13,10 @@ export interface LocalHttpOptions {
   port: number;
   /** The bearer token clients send. Without one every request is refused. */
   token: string | undefined;
-  store: MemoryStore;
+  memory: Memory;
 }
 
-export async function startHttp({ port, token, store }: LocalHttpOptions): Promise<Server> {
+export async function startHttp({ port, token, memory }: LocalHttpOptions): Promise<Server> {
   const server = createServer(async (req, res) => {
     const actualPort = (server.address() as AddressInfo).port;
     const refusal = refuse(req, actualPort);
@@ -37,7 +38,7 @@ export async function startHttp({ port, token, store }: LocalHttpOptions): Promi
         headers: toHeaders(req),
         body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
       });
-      const response = await handleRequest(request, token, () => store);
+      const response = await handleRequest(request, token, (mcp) => handleMcp(mcp, memory));
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) {

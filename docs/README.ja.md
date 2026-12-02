@@ -11,19 +11,48 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと SQLite のファイル 1 つで動く。ツールは 2 つ、持ち主は 1 人。記憶の固め直しや意味での検索はまだ無い。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、持ち主は 1 人。事実を書く夜のジョブは、その夜の決定を反映するところまで。どう決めるかはまだ作っていない。ホスティング版は後で用意する。
 
 ## 覚え方
 
-- **永遠に持つ。** 記録は追記だけで、消さない。見るための画面は無く、AI に話しかけて使う。
-- **忘れる＝上書き。** 人と話すときと同じように言い直せばよい。新しい記憶が古い記憶に代わって思い出され、古い言葉は記録に残る。削除の命令やフォルダは無い。
-- **条件分岐なしで強さが変わる。** 使わない記憶は弱まり、何度も出る記憶は強いまま。1 本の式で決まる（[src/memory/strength.ts](../src/memory/strength.ts)）。
-- **元の記録で確かめられる。** 思い出した記憶には元の記録が必ず付く。誤りを確かめられ、出どころを示せる。
-- **話した言語のまま。** 話したとおりに持ち、翻訳しない。
+- **自分が持つただのファイル。** 事実は Markdown で、1 ファイルに 1 つ、平らな 1 つのフォルダに置く。読める、grep できる、バックアップできる。前の版は全部 Git が持つ。
+- **永遠に持つ。** 会話とツールの呼び出しの生ログは追記だけで、何も消さない。見るための画面は無く、AI に話しかけて使う。
+- **コードのように探す。** AI は `rg`（ripgrep と同じ引数と出力）で事実を探し、言い換えながら何度も探す。当たった事実は思い出しやすい順に並ぶ。埋め込みや意味での検索は使わない。
+- **寝ているあいだに書く。** 昼に増えるのは生ログだけ。夜に dreaming がその日を事実にする。事実を足し、訂正されたものを上書きし、`USER.md` と `MEMORY.md` を書き直す。
+- **忘れる＝上書き。** 人と話すときと同じように言い直せばよい。事実はその場で書き直され、前の中身は Git に残る。削除の命令は無い。
+- **強さは FSRS。** 使って訂正されなかった事実は強まり（Good）、訂正されたものは弱まり（Again）、使わない事実は残したまま順位だけ下がる。「忘れないで」は最初から強い（Easy）。[src/memory/fsrs.ts](../src/memory/fsrs.ts) を参照。
+- **出どころつきで、話した言語のまま。** どの事実も元になった生ログの行を指し、言った通りに持つ。翻訳しない。
+
+## 記憶のフォルダ
+
+既定は `~/.seahorse`（`SEAHORSE_DIR` か `--dir <path>` で変えられる）。フォルダも中のファイルも自分だけが読める。
+
+| 場所 | 中身 | 書くもの |
+| --- | --- | --- |
+| `SOUL.md` | アシスタントが誰で、どう振る舞うか。常に文脈に載せる。 | 自分か AI（`edit`） |
+| `USER.md` | アシスタントが毎回知っておくべき自分のこと。4,000 字まで。常に文脈に載せる。 | 毎晩書き直す。AI も `edit` できる |
+| `AGENTS.md` | この記憶の使い方。常に文脈に載せる。 | seahorse（MCP からは直せない） |
+| `MEMORY.md` | いちばん大事なことの要約と目次。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
+| `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | 夜のジョブだけ |
+| `log/<日付>.jsonl` | 生ログ。会話とツールの呼び出しを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
+
+事実のファイル:
+
+```markdown
+---
+about: [owner, garden]
+date: 2026-12-02
+source: [log/2026-12-02.jsonl#L14]
+S: 3.7145
+D: 5.1618
+last_used: 2026-12-02
+---
+The owner waters the tomatoes every morning.
+```
 
 ## 自分のマシンで動かす
 
-Node 22.18 以上が要る（repo は mise で Node 26 に固定している）。ビルドは無く、Node が TypeScript をそのまま動かす。
+Node 22.18 以上（repository は mise で Node 26 に固定）と Git が要る。ビルドは無く、Node が TypeScript をそのまま動かす。
 
 ```bash
 git clone https://github.com/wwwyo/seahorse.git
@@ -31,17 +60,9 @@ cd seahorse
 pnpm install
 ```
 
-記憶はファイル 1 つに入る。既定は `~/.seahorse/memory.db`（`SEAHORSE_DB` か `--db <path>` で変えられる）。既定のフォルダ、ファイル、その WAL のファイルは本人だけが読める。client が動いている間にバックアップするときは、SQLite に整った写しを作らせる（新しい書き込みは `memory.db-wal` にまだ残っていることがあり、`memory.db` だけを写すと抜けうる）:
-
-```bash
-sqlite3 ~/.seahorse/memory.db ".backup '$HOME/seahorse-backup.db'"
-```
-
-または client をすべて止めてから、`memory.db` を隣の `memory.db-wal`（あれば）と一緒に写す。
-
 ### stdio でつなぐ（おすすめ）
 
-たいていの MCP client はローカルの server を自分で起動する。client にこのコマンドを渡す（clone した場所の絶対パスで）:
+たいていの MCP クライアントはローカルの server を自分で起動する。clone した場所の絶対パスで、このコマンドを渡す:
 
 ```json
 {
@@ -54,49 +75,63 @@ sqlite3 ~/.seahorse/memory.db ".backup '$HOME/seahorse-backup.db'"
 }
 ```
 
-client ごとに seahorse のプロセスが 1 つ立ち、どれも同じファイルを使う。だからひとつの AI に話したことを、ほかの AI も思い出せる。stdio に token は無い。プロセスを起動した client だけが話せる。
+クライアントごとに seahorse のプロセスが 1 つ立ち、全部が同じフォルダを使う。だから 1 つの AI が残したことを、ほかの AI も探せる。stdio にトークンは無い。プロセスを起動したクライアントだけが話せる。
 
-### 127.0.0.1 の HTTP でつなぐ
+### または 127.0.0.1 の HTTP で
 
-コマンドではなく URL を受け取る client 向け:
+コマンドではなく URL を受け取るクライアント向け:
 
 ```bash
 export SEAHORSE_TOKEN=...          # 自分で決める。例: openssl rand -base64 32
-pnpm start:http                    # http://127.0.0.1:8791/mcp（--port で変える）
+pnpm start:http                    # http://127.0.0.1:8791/mcp（--port で変更）
 ```
 
 ```json
 { "url": "http://127.0.0.1:8791/mcp", "headers": { "Authorization": "Bearer <SEAHORSE_TOKEN>" } }
 ```
 
-127.0.0.1 でだけ待ち受け、token の無い要求、別のホスト名への要求、Web ページから送られた要求（`Origin` ヘッダーつき）は断る。`SEAHORSE_TOKEN` が無ければ起動しない。
+127.0.0.1 だけで待ち受け、トークンの無いリクエスト、別のホスト名、Web ページからのリクエスト（`Origin` ヘッダーつき）は断る。`SEAHORSE_TOKEN` が無いと起動しない。
+
+### 会話を生ログに足す
+
+ツールは自分の呼び出しを記録する。夜のジョブに会話も渡すには、クライアントが 1 行に 1 つの JSON で流し込む:
+
+```bash
+echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-client"}' \
+  | node /absolute/path/to/seahorse/src/local/main.ts log
+```
+
+1 行ずつ、言った通りに時刻つきで追記され、どこに入ったか（`log/<日付>.jsonl#L<行>`）を出す。形の崩れた行が 1 つでもあれば、何も追記しない。
 
 ## ツール
 
 | ツール | すること |
 | --- | --- |
-| `remember` | 話したとおりの言葉を、話した人と出どころつきで残す。`supersedes` で古い記憶を上書きする。 |
-| `recall` | 合う記憶を強い順に、元の記録（`sources`）つきで返す。思い出すと記憶は強まる。 |
+| `rg` | ripgrep と同じ引数（`["-i", "tomato"]`、`-l`、`-c`、`-C 2`、`-w`、`-g` など）で `facts/` を探し、ripgrep と同じ形で出す。ファイルは思い出しやすい順。 |
+| `read` | `SOUL.md`、`USER.md`、`AGENTS.md`、`MEMORY.md`、事実、生ログの行を、行番号つきで読む。 |
+| `edit` | `SOUL.md`、`USER.md`、`MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、夜に事実になる。 |
 
-ツールは stdio・ローカルの HTTP・ホスティング用の adapter で同じ。seahorse は特定の client に依存せず、どの MCP client でもつながる。
+seahorse は特定のクライアントに依存しない。どの MCP クライアントでも使える。
 
 ## 開発
 
 ```bash
 mise install
 pnpm install
-pnpm start                       # stdio。~/.seahorse/memory.db を使う
-pnpm check                       # Biome の lint と format の検査。pnpm format で直す
+pnpm start                       # stdio。~/.seahorse を使う
+pnpm check                       # Biome の lint と format の確認。pnpm format で直す
 pnpm typecheck && pnpm test && pnpm build
 ```
 
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
+
 ## ホスティング（後で）
 
-`src/hosted/` に Cloudflare Worker の adapter を残している。同じツールを `POST /mcp` で出し、Durable Object 1 つが持ち主の SQLite を持つ。デプロイしておらず、いま seahorse を動かす方法でもない。共通のコードがこの形でも組めることを保つために置いている（`pnpm build` で bundle、`pnpm hosted:dev` で起動）。ホスティングのサービスにするには、アカウント、アカウントごとの vault、ローカルのファイルを移す手段が要る。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
+`src/hosted/` に Cloudflare Worker の adapter を残している。中身は前の SQLite の設計のまま（`POST /mcp` の `remember` と `recall`、持ち主ごとに Durable Object 1 つ）で、デプロイしておらず、先に Markdown の記憶の上に作り直す。`pnpm build` で bundle でき、`pnpm hosted:dev` で動かせる。
 
-| 秘密 | 置き場所 | 用途 |
+| 秘密の値 | 置き場所 | 用途 |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | ローカルの HTTP では自分のシェル、`pnpm hosted:dev` では `.dev.vars` | HTTP で MCP client が送る bearer token。未設定なら HTTP では入れない。stdio では使わない。 |
+| `SEAHORSE_TOKEN` | ローカルの HTTP は自分のシェル。`pnpm hosted:dev` は `.dev.vars` | HTTP で MCP クライアントが送る bearer token。未設定なら HTTP では使えない。stdio では使わない。 |
 
 ## ライセンス
 

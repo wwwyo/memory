@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { handleRequest } from '../src/http.ts';
+import { handleMcp } from '../../src/hosted/mcp.ts';
+import { handleRequest } from '../../src/http.ts';
 import { storeWithClock } from './helpers.ts';
 
 const TOKEN = 'test-token';
@@ -18,7 +19,7 @@ function call(
     },
     body: JSON.stringify(body),
   });
-  return handleRequest(request, TOKEN, () => store);
+  return handleRequest(request, TOKEN, (r) => handleMcp(r, store));
 }
 
 const rpc = (id: number, method: string, params: unknown) => ({ jsonrpc: '2.0', id, method, params });
@@ -26,10 +27,8 @@ const rpc = (id: number, method: string, params: unknown) => ({ jsonrpc: '2.0', 
 test('refuses a wrong token, and every request when no token is configured', async () => {
   const { store } = storeWithClock();
   expect((await call(store, {}, { auth: 'Bearer nope' })).status).toBe(401);
-  const open = await handleRequest(
-    new Request('https://seahorse.example/mcp', { method: 'POST' }),
-    undefined,
-    () => store,
+  const open = await handleRequest(new Request('https://seahorse.example/mcp', { method: 'POST' }), undefined, (r) =>
+    handleMcp(r, store),
   );
   expect(open.status).toBe(401);
 });
