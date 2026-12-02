@@ -77,8 +77,7 @@ test('edit changes USER and MEMORY.md only, and USER.md stays within 4,000 chara
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toMatch(/- 忘れないで: 12\/05 は歯医者\n$/);
   memory.edit('MEMORY.md', '12/05', '12/06');
   expect(memory.read('MEMORY.md')).toContain('12/06 は歯医者');
-  expect(() => memory.edit('AGENTS.md', '', 'x')).toThrow('only USER.md');
-  expect(() => memory.edit('SOUL.md', '', 'x')).toThrow('only USER.md');
+  expect(() => memory.edit('NOTES.md', '', 'x')).toThrow('only USER.md');
   expect(() => memory.edit('MEMORY.md', 'no such words', 'x')).toThrow('not found');
   expect(() => memory.edit('USER.md', '', 'あ'.repeat(4_000))).toThrow('at most 4000');
   expect(existsSync(join(dir, '.lock'))).toBe(false);
@@ -99,7 +98,7 @@ test('read numbers lines and stays inside the memory', () => {
   expect(at).toBe('log/2026-12-02.jsonl#L1');
   expect(memory.read('log/2026-12-02.jsonl')).toMatch(/^1\t\{"at":.*"text":"トマトに水"\}$/);
   expect(memory.read('USER.md', 1, 1)).toBe('1\t# USER');
-  expect(() => memory.read('SOUL.md')).toThrow('no such file');
+  expect(() => memory.read('NOTES.md')).toThrow('no such file');
   expect(() => memory.read('../etc/passwd')).toThrow('no such file');
   expect(() => memory.read('.git/config')).toThrow('no such file');
 });
