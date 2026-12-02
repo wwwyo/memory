@@ -28725,7 +28725,7 @@ var StdioServerTransport = class {
 
 // src/dreaming/dream.ts
 import { randomUUID } from "node:crypto";
-import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, linkSync, readdirSync as readdirSync2, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 
 // src/memory/fsrs.ts
@@ -29173,10 +29173,10 @@ var Memory = class {
   }
   /** Append one event to today's raw log. Returns where it went, e.g. "log/2026-12-02.jsonl#L7". */
   log(entry) {
-    const at = this.now();
-    const file2 = `log/${dayOf(at)}.jsonl`;
-    const path = join(this.dir, file2);
     return this.locked(() => {
+      const at = this.now();
+      const file2 = `log/${dayOf(at)}.jsonl`;
+      const path = join(this.dir, file2);
       appendFileSync(path, `${JSON.stringify({ at: at.toISOString(), ...entry })}
 `, { mode: 384 });
       const lines = readFileSync(path, "utf8").split("\n").length - 1;
@@ -29212,7 +29212,37 @@ var Memory = class {
     const path = join(this.dir, relative);
     const temp = `${path}.${process.pid}.tmp`;
     writeFileSync(temp, content, { mode: 384 });
-    renameSync(temp, path);
+    try {
+      renameSync(temp, path);
+    } catch (error62) {
+      rmSync(temp, { force: true });
+      throw error62;
+    }
+  }
+  /**
+   * Write several files whole, all or none: if one fails, those already written are put back as they were, so
+   * a dream that failed half way can be applied again without applying anything twice.
+   */
+  writeAll(files) {
+    const before = files.map(([relative]) => {
+      const path = join(this.dir, relative);
+      return existsSync(path) ? readFileSync(path, "utf8") : void 0;
+    });
+    let done = 0;
+    try {
+      for (const [relative, content] of files) {
+        this.write(relative, content);
+        done++;
+      }
+    } catch (error62) {
+      for (let i = done - 1; i >= 0; i--) {
+        const relative = files[i]?.[0] ?? "";
+        const old = before[i];
+        if (old === void 0) rmSync(join(this.dir, relative), { force: true });
+        else this.write(relative, old);
+      }
+      throw error62;
+    }
   }
   writeFact(fact) {
     if (!FACT_NAME.test(fact.name)) throw new MemoryError(`not a fact file name: ${fact.name}`);
@@ -29258,8 +29288,8 @@ function runGit(cwd, args) {
 
 // src/dreaming/night.ts
 function applyNight(memory, plan, options = {}) {
-  const { day = memory.today(), read = [], files = {} } = options;
-  return memory.locked(() => applyLocked(memory, plan, day, read, files));
+  const { day = memory.today(), read = () => [], files = {} } = options;
+  return memory.locked(() => applyLocked(memory, plan, day, read(), files));
 }
 function applyLocked(memory, plan, day, read, files) {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
@@ -29290,12 +29320,14 @@ function applyLocked(memory, plan, day, read, files) {
     checkTags(fresh.about);
     checkTags(fresh.source);
   }
+  const writes = [];
+  const writeFact = (fact) => writes.push([`facts/${fact.name}`, formatFact(fact)]);
   const overwritten = new Set((plan.overwrite ?? []).map((o) => o.name));
   let graded = 0;
   for (const name of new Set(plan.used ?? [])) {
     if (overwritten.has(name)) continue;
     const fact = find(name);
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), GOOD),
       lastUsed: later(fact.lastUsed, day)
@@ -29306,7 +29338,7 @@ function applyLocked(memory, plan, day, read, files) {
   for (const name of new Set(read)) {
     const fact = known.get(name);
     if (!fact || used.has(name) || overwritten.has(name)) continue;
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), HARD),
       lastUsed: later(fact.lastUsed, day)
@@ -29315,7 +29347,7 @@ function applyLocked(memory, plan, day, read, files) {
   }
   for (const change of plan.overwrite ?? []) {
     const fact = find(change.name);
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
@@ -29338,13 +29370,14 @@ function applyLocked(memory, plan, day, read, files) {
       lastUsed: day,
       text: fresh.text
     };
-    memory.writeFact(fact);
+    writeFact(fact);
     known.set(name, fact);
     added.push(name);
   }
-  if (plan.user !== void 0) memory.write("USER.md", withNewline(plan.user));
-  if (plan.memory !== void 0) memory.write("MEMORY.md", withNewline(plan.memory));
-  for (const [path, content] of Object.entries(files)) memory.write(path, content);
+  if (plan.user !== void 0) writes.push(["USER.md", withNewline(plan.user)]);
+  if (plan.memory !== void 0) writes.push(["MEMORY.md", withNewline(plan.memory)]);
+  writes.push(...Object.entries(files));
+  memory.writeAll(writes);
   memory.commit(`seahorse: dreaming ${day}`);
   return { graded, overwritten: overwritten.size, added };
 }
@@ -29495,28 +29528,33 @@ function beginDream(memory) {
   if (day === void 0) throw new MemoryError("nothing to dream: no past day of raw log is waiting");
   const lock = { token: randomUUID(), day };
   takeLock(memory, lock);
-  return { token: lock.token, day, instructions: INSTRUCTIONS, material: material(memory, day) };
+  try {
+    return { token: lock.token, day, instructions: INSTRUCTIONS, material: material(memory, day) };
+  } catch (error62) {
+    releaseLock(memory, lock.token);
+    throw error62;
+  }
 }
 function applyDream(memory, token, plan) {
   const lock = ownLock(memory, token);
   if (!daysToDream(memory).includes(lock.day)) {
-    releaseLock(memory);
+    releaseLock(memory, token);
     throw new MemoryError(`${lock.day} is already dreamed`);
   }
   checkSources(memory, lock.day, plan);
   const state = { through: lock.day, at: memory.now().toISOString() };
   const result = applyNight(memory, plan, {
     day: lock.day,
-    read: factsRead(memory, lock.day),
+    read: () => factsRead(memory, lock.day),
     files: { [STATE_FILE]: `${JSON.stringify(state, null, 2)}
 ` }
   });
-  releaseLock(memory);
+  releaseLock(memory, token);
   return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
 }
 function abortDream(memory, token) {
   ownLock(memory, token);
-  releaseLock(memory);
+  releaseLock(memory, token);
 }
 function daysToDream(memory) {
   const { through } = readState(memory);
@@ -29561,8 +29599,20 @@ function ownLock(memory, token) {
   }
   return lock;
 }
-function releaseLock(memory) {
-  rmSync2(join3(memory.dir, LOCK_FILE), { force: true });
+function releaseLock(memory, token) {
+  const path = join3(memory.dir, LOCK_FILE);
+  const aside = join3(memory.dir, `${LOCK_FILE}-release.${randomUUID()}`);
+  try {
+    renameSync2(path, aside);
+  } catch {
+    return;
+  }
+  try {
+    if (JSON.parse(readFileSync3(aside, "utf8")).token !== token) linkSync(aside, path);
+  } catch {
+  } finally {
+    rmSync2(aside, { force: true });
+  }
 }
 function readState(memory) {
   const path = join3(memory.dir, STATE_FILE);
@@ -29589,9 +29639,10 @@ function factsRead(memory, day) {
   const names = events(memory, day).flatMap((event) => {
     const e = event;
     if (e.kind !== "tool" || e.tool !== "read" || !Array.isArray(e.files)) return [];
-    return e.files.flatMap(
-      (file2) => typeof file2 === "string" && file2.startsWith("facts/") ? [file2.slice("facts/".length)] : []
-    );
+    return e.files.flatMap((file2) => {
+      const path = typeof file2 === "string" ? file2.replace(/^\.\//, "") : "";
+      return path.startsWith("facts/") ? [path.slice("facts/".length)] : [];
+    });
   });
   return [...new Set(names)];
 }
@@ -38562,7 +38613,7 @@ ${RG_HELP}`,
     },
     ({ path, offset, limit }) => answer(() => {
       const text = memory.read(path, offset, limit);
-      memory.log({ kind: "tool", tool: "read", args: { path, offset, limit }, files: [path] });
+      memory.log({ kind: "tool", tool: "read", args: { path, offset, limit }, files: text === "" ? [] : [path] });
       return text;
     })
   );
@@ -38773,10 +38824,12 @@ var USAGE = `Usage:
                                               "client" and "conversation"
   seahorse status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
                                               the last dream, sessions since, days waiting, a dream running
+  seahorse notes [--dir <path>]               print USER.md and MEMORY.md (JSON), for a client to keep in
+                                              context from the start of a conversation
 
 The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
 into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
-var MODES = ["stdio", "http", "log", "status"];
+var MODES = ["stdio", "http", "log", "status", "notes"];
 async function main(argv) {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -38816,6 +38869,10 @@ async function main(argv) {
   }
   if (mode === "status") {
     console.log(JSON.stringify(dreamStatus(memory), null, 2));
+    return;
+  }
+  if (mode === "notes") {
+    console.log(JSON.stringify({ "USER.md": memory.note("USER.md"), "MEMORY.md": memory.note("MEMORY.md") }, null, 2));
     return;
   }
   const shutdown = () => process.exit(0);

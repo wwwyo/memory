@@ -128,7 +128,7 @@ dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日�
 3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。seahorse は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
 4. 待っている日があれば、次を begin する。
 
-`seahorse status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。
+`seahorse status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。`seahorse notes` は USER.md と MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
 
 `dream` prompt が、この手順をクライアントのモデルに渡す。dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
 
@@ -162,7 +162,7 @@ pnpm install
 pnpm start                       # stdio。~/.seahorse を使う
 pnpm check                       # Biome の lint と format の確認。pnpm format で直す
 pnpm typecheck && pnpm test
-pnpm build:plugin                # src/ を変えたら Claude Code の plugin の bundle を作り直す
+pnpm build:plugin                # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
 ```
 
 記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。「使った」の数え方と Claude Code の plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](adr/0005-uses-and-the-claude-code-plugin.md)。

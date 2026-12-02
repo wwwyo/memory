@@ -12,7 +12,7 @@
 // that and answers with a NightPlan (dream.ts, plan.ts). applyNight does the rest, the same way every time,
 // and checks the whole plan before it writes anything.
 
-import { daysBetween, FACT_NAME, type Fact } from '../memory/fact.ts';
+import { daysBetween, FACT_NAME, type Fact, formatFact } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
 import { type Memory, MemoryError, USER_MAX_CHARS } from '../memory/memory.ts';
 
@@ -39,16 +39,16 @@ export interface NightResult {
 export interface NightOptions {
   /** The day of raw log the plan is for (default today): new facts carry it as their date. */
   day?: string;
-  /** Facts read that day (a weak use): graded Hard unless the plan used or overwrote them. */
-  read?: string[];
+  /** Facts read that day (a weak use): graded Hard unless the plan used or overwrote them. Asked inside the lock. */
+  read?: () => string[];
   /** Files written in the same lock and the same commit, so a day's progress is recorded with its facts. */
   files?: Record<string, string>;
 }
 
 /** Apply one day's plan. The whole plan is checked before anything is written. */
 export function applyNight(memory: Memory, plan: NightPlan, options: NightOptions = {}): NightResult {
-  const { day = memory.today(), read = [], files = {} } = options;
-  return memory.locked(() => applyLocked(memory, plan, day, read, files));
+  const { day = memory.today(), read = () => [], files = {} } = options;
+  return memory.locked(() => applyLocked(memory, plan, day, read(), files));
 }
 
 function applyLocked(
@@ -88,12 +88,15 @@ function applyLocked(
     checkTags(fresh.source);
   }
 
+  // Every file is written at the end, all or none, so a plan that fails half way can be applied again.
+  const writes: [string, string][] = [];
+  const writeFact = (fact: Fact) => writes.push([`facts/${fact.name}`, formatFact(fact)]);
   const overwritten = new Set((plan.overwrite ?? []).map((o) => o.name));
   let graded = 0;
   for (const name of new Set(plan.used ?? [])) {
     if (overwritten.has(name)) continue; // a correction outweighs a use the same day
     const fact = find(name);
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), GOOD),
       lastUsed: later(fact.lastUsed, day),
@@ -105,7 +108,7 @@ function applyLocked(
     const fact = known.get(name);
     // A fact read that day may have been renamed or never existed (a typo in a read); it is skipped then.
     if (!fact || used.has(name) || overwritten.has(name)) continue;
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), HARD),
       lastUsed: later(fact.lastUsed, day),
@@ -114,7 +117,7 @@ function applyLocked(
   }
   for (const change of plan.overwrite ?? []) {
     const fact = find(change.name);
-    memory.writeFact({
+    writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
@@ -137,13 +140,14 @@ function applyLocked(
       lastUsed: day,
       text: fresh.text,
     };
-    memory.writeFact(fact);
+    writeFact(fact);
     known.set(name, fact);
     added.push(name);
   }
-  if (plan.user !== undefined) memory.write('USER.md', withNewline(plan.user));
-  if (plan.memory !== undefined) memory.write('MEMORY.md', withNewline(plan.memory));
-  for (const [path, content] of Object.entries(files)) memory.write(path, content);
+  if (plan.user !== undefined) writes.push(['USER.md', withNewline(plan.user)]);
+  if (plan.memory !== undefined) writes.push(['MEMORY.md', withNewline(plan.memory)]);
+  writes.push(...Object.entries(files));
+  memory.writeAll(writes);
   memory.commit(`seahorse: dreaming ${day}`);
   return { graded, overwritten: overwritten.size, added };
 }

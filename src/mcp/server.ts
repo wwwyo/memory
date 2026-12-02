@@ -115,7 +115,8 @@ export function buildServer(memory: Memory): McpServer {
     ({ path, offset, limit }) =>
       answer(() => {
         const text = memory.read(path, offset, limit);
-        memory.log({ kind: 'tool', tool: 'read', args: { path, offset, limit }, files: [path] });
+        // Lines past the end of a file read nothing, so they do not count as reading it.
+        memory.log({ kind: 'tool', tool: 'read', args: { path, offset, limit }, files: text === '' ? [] : [path] });
         return text;
       }),
   );

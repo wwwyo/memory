@@ -10,7 +10,7 @@
     "check": "biome check .",
     "typecheck": "tsc",
     "test": "vitest run",
-    "build:plugin": "esbuild src/local/main.ts --bundle --platform=node --format=esm --target=node22 --legal-comments=none --log-level=warning --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=integrations/claude-code/server/seahorse.mjs"
+    "build:plugin": "node scripts/build-plugin.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

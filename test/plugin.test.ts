@@ -1,6 +1,15 @@
 // The Claude Code plugin in integrations/claude-code: its manifests, its bundled server and its hooks.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -58,6 +67,21 @@ test('manifests: the marketplace lists the plugin, and the plugin runs its own b
   expect(readFileSync(join(PLUGIN, 'skills/dream/SKILL.md'), 'utf8')).toMatch(/^---\nname: dream\n/);
   // Nothing in the plugin reaches outside its own folder: it is copied on its own when installed.
   expect(JSON.stringify(hooks)).not.toContain('..');
+  // The bundle carries the licenses of what it bundles.
+  expect(readFileSync(join(PLUGIN, 'server/THIRD-PARTY-NOTICES.md'), 'utf8')).toContain('## ajv ');
+});
+
+test('hooks: a hook reached through a link still runs', () => {
+  const dir = tempDir();
+  const link = join(tempDir(), 'plugin');
+  symlinkSync(PLUGIN, link);
+  const result = spawnSync(process.execPath, [join(link, 'hooks/hook.mjs'), 'prompt'], {
+    input: JSON.stringify({ prompt: 'through a link' }),
+    encoding: 'utf8',
+    env: { ...process.env, SEAHORSE_DIR: dir, SEAHORSE_DREAM: 'off', SEAHORSE_DREAMING: '' },
+  });
+  expect(result.status).toBe(0);
+  expect(logOf(dir)).toContain('through a link');
 });
 
 test('the bundled server is a whole seahorse: MCP over stdio and the CLI', async () => {
@@ -157,6 +181,7 @@ test('hooks: when dreaming is due, a session start dreams in the background with
   expect(flag('--allowedTools')).toBe(
     'mcp__seahorse__dream_status,mcp__seahorse__dream_begin,mcp__seahorse__dream_apply,mcp__seahorse__dream_abort',
   );
+  expect(flag('--disallowedTools')).toBe('mcp__seahorse__rg,mcp__seahorse__read,mcp__seahorse__edit');
   expect(JSON.parse(flag('--mcp-config')).mcpServers.seahorse.args).toEqual([SERVER]);
   expect(call.args).toContain('--strict-mcp-config');
   expect(call.args).toContain('--no-session-persistence');

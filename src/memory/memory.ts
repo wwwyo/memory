@@ -188,10 +188,12 @@ export class Memory {
 
   /** Append one event to today's raw log. Returns where it went, e.g. "log/2026-12-02.jsonl#L7". */
   log(entry: LogEntry): string {
-    const at = this.now();
-    const file = `log/${dayOf(at)}.jsonl`;
-    const path = join(this.dir, file);
     return this.locked(() => {
+      // The day is read inside the lock: an event that waited past midnight goes into the new day, never into
+      // a day that dreaming may already have closed.
+      const at = this.now();
+      const file = `log/${dayOf(at)}.jsonl`;
+      const path = join(this.dir, file);
       appendFileSync(path, `${JSON.stringify({ at: at.toISOString(), ...entry })}\n`, { mode: 0o600 });
       const lines = readFileSync(path, 'utf8').split('\n').length - 1;
       return `${file}#L${lines}`;
@@ -228,7 +230,38 @@ export class Memory {
     const path = join(this.dir, relative);
     const temp = `${path}.${process.pid}.tmp`;
     writeFileSync(temp, content, { mode: 0o600 });
-    renameSync(temp, path);
+    try {
+      renameSync(temp, path);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
+  }
+
+  /**
+   * Write several files whole, all or none: if one fails, those already written are put back as they were, so
+   * a dream that failed half way can be applied again without applying anything twice.
+   */
+  writeAll(files: readonly (readonly [relative: string, content: string])[]): void {
+    const before = files.map(([relative]) => {
+      const path = join(this.dir, relative);
+      return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
+    });
+    let done = 0;
+    try {
+      for (const [relative, content] of files) {
+        this.write(relative, content);
+        done++;
+      }
+    } catch (error) {
+      for (let i = done - 1; i >= 0; i--) {
+        const relative = files[i]?.[0] ?? '';
+        const old = before[i];
+        if (old === undefined) rmSync(join(this.dir, relative), { force: true });
+        else this.write(relative, old);
+      }
+      throw error;
+    }
   }
 
   writeFact(fact: Fact): void {

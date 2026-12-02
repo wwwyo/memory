@@ -17,7 +17,7 @@ Core actions:
 seahorse/
 ├── src/
 │   ├── local/
-│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`, `status`
+│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`, `status`, `notes`
 │   │   └── http.ts       Local Streamable HTTP: 127.0.0.1 only, checks Host, Origin and the token
 │   ├── memory/
 │   │   ├── memory.ts     The memory folder and its rules (the source of truth for them): read, edit, log, Git
@@ -33,8 +33,10 @@ seahorse/
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
 ├── integrations/
 │   └── claude-code/      The Claude Code plugin: .mcp.json, hooks/ (hook.mjs), skills/dream, server/seahorse.mjs
-│                         (a bundle of src/ made by `pnpm build:plugin`; never edit it by hand)
+│                         (a bundle of src/ and its THIRD-PARTY-NOTICES.md, made by `pnpm build:plugin`;
+│                         never edit them by hand)
 ├── .claude-plugin/       marketplace.json, so the plugin installs from this repository
+├── scripts/              build-plugin.mjs: builds the plugin's server and its license notices
 ├── test/                 Vitest in Node; the memory runs in a temp folder, the CLI is spawned over stdio
 ├── assets/logo/          Logo, symbol and wordmark SVGs (light and dark)
 └── docs/                 Shared documents (README.ja.md, adr/)
@@ -52,7 +54,7 @@ pnpm start:http                  # 127.0.0.1:8791/mcp; needs SEAHORSE_TOKEN, whi
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
 pnpm typecheck
 pnpm test
-pnpm build:plugin                # rebuild integrations/claude-code/server/seahorse.mjs from src/
+pnpm build:plugin                # rebuild integrations/claude-code/server/ from src/ (scripts/build-plugin.mjs)
 ```
 
 - `src/` runs on plain Node with type stripping (no build), so only erasable TypeScript (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.

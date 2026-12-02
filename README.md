@@ -126,7 +126,7 @@ Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes 
 3. Your client's model judges the day and calls `dream_apply` with the token and its plan. seahorse checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
 4. While days are waiting, it begins the next.
 
-`seahorse status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler).
+`seahorse status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler). `seahorse notes` prints USER.md and MEMORY.md, for a client that puts them in context before a conversation starts.
 
 The `dream` prompt gives a client's model these steps. Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
 
@@ -160,7 +160,7 @@ pnpm install
 pnpm start                       # stdio, against ~/.seahorse
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
 pnpm typecheck && pnpm test
-pnpm build:plugin                # rebuild the Claude Code plugin's bundled server after changing src/
+pnpm build:plugin                # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
 ```
 
 Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md). How a use is counted, and the Claude Code plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](docs/adr/0005-uses-and-the-claude-code-plugin.md).

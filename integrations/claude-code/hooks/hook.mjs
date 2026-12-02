@@ -16,7 +16,7 @@
 //   SEAHORSE_CLAUDE           the claude command to dream with (default "claude"; an absolute path if needed)
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -24,6 +24,8 @@ const SERVER = join(import.meta.dirname, '..', 'server', 'seahorse.mjs');
 const CLIENT = 'claude-code';
 const CONTEXT_MAX = 9_000;
 const TOOLS = ['dream_status', 'dream_begin', 'dream_apply', 'dream_abort'].map((tool) => `mcp__seahorse__${tool}`);
+// The conversation tools are not needed to dream: everything a dream reads comes from dream_begin.
+const NOT_TOOLS = ['rg', 'read', 'edit'].map((tool) => `mcp__seahorse__${tool}`);
 export const DREAM_PROMPT = [
   'Dream for the seahorse memory now, with its dream_ tools.',
   '1. Call dream_status. If no day is waiting or another dream is running, stop.',
@@ -73,9 +75,9 @@ function lastReply(input) {
 
 function sessionStart() {
   const dir = memoryDir();
-  const notes = ['USER.md', 'MEMORY.md']
-    .filter((name) => existsSync(join(dir, name)))
-    .map((name) => `### ${name}\n${readFileSync(join(dir, name), 'utf8').trim()}`);
+  const notes = Object.entries(JSON.parse(seahorse(['notes'])))
+    .filter(([, text]) => typeof text === 'string' && text.trim() !== '')
+    .map(([name, text]) => `### ${name}\n${text.trim()}`);
   try {
     dreamIfDue(dir);
   } catch (error) {
@@ -131,6 +133,8 @@ function dreamIfDue(dir) {
         '',
         '--allowedTools',
         TOOLS.join(','),
+        '--disallowedTools',
+        NOT_TOOLS.join(','),
         '--no-session-persistence',
       ],
       { cwd: tmpdir(), env, detached: true, stdio: ['ignore', out, out] },
@@ -155,7 +159,8 @@ function main() {
   else if (event === 'stop') log('assistant', lastReply(input), input);
 }
 
-if (process.argv[1] === import.meta.filename) {
+// Run only as a script (tests import it), comparing real paths: the plugin may be reached through a link.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
   try {
     main();
   } catch (error) {
