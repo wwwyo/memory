@@ -63,7 +63,7 @@ export interface MemoryOptions {
 export class Memory {
   readonly dir: string;
   readonly now: () => Date;
-  private readonly git: boolean;
+  private git: boolean;
 
   constructor(dir: string, options: MemoryOptions = {}) {
     this.dir = dir;
@@ -88,6 +88,8 @@ export class Memory {
           runGit(dir, ['init', '-q']);
         } catch (error) {
           console.error(`seahorse: could not start the memory's Git history: ${(error as Error).message}`);
+          // Without its own .git, Git would commit into a repository above the folder.
+          this.git = false;
           return;
         }
         this.commit('seahorse: start the memory');
