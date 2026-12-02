@@ -11,7 +11,7 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、resource は 2 つ、持ち主は 1 人。事実を書く夜のジョブは、その夜の決定を反映するところまで。どう決めるかはまだ作っていない。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、resource は 2 つ、持ち主は 1 人。夜のジョブは決めた時刻に動き、1 日ずつモデルに判断させる。事実が「使われた」をどう数えるかはまだ決めていない。ホスティング版は後で用意する。
 
 ## 覚え方
 
@@ -33,6 +33,8 @@
 | `MEMORY.md` | いちばん大事なことの要約と目次。MCP の resource。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
 | `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | 夜のジョブだけ |
 | `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込みを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
+| `config.json` | 夜の設定: 時刻とモデル。無くてもよい。 | 自分 |
+| `night.json` | 夜が事実にし終えた最後の日。 | 夜のジョブ |
 
 事実のファイル:
 
@@ -101,6 +103,30 @@ echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-cl
 
 1 行ずつ、言った通りに時刻つきで追記され、どこに入ったか（`log/<日付>.jsonl#L<行>`）を出す。形の崩れた行が 1 つでもあれば、何も追記しない。
 
+### 夜を動かす
+
+毎晩、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、モデルに判断させ、答えを確かめてから事実を書く。今日のログは明日の夜に回す。失敗した日は次の夜にやり直す。
+
+```bash
+node /absolute/path/to/seahorse/src/local/main.ts night       # 今すぐ手で動かす
+node /absolute/path/to/seahorse/src/local/main.ts schedule    # 毎日 dreaming.at に動かす（既定は 03:00）
+```
+
+macOS では `schedule` が launchd のエージェントを入れる（Mac が寝ていて逃した時刻は起きたときに動く。`--print` で中身を見る、`--remove` で外す）。それ以外では、自分で足す cron の行を出す。時刻を変えるときは `config.json` を直して `schedule` をもう一度動かす。
+
+記憶のフォルダの `config.json` で時刻とモデルを選ぶ。無ければ 03:00 に Claude Code で動く:
+
+```json
+{ "dreaming": { "at": "03:00", "model": { "kind": "claude-code" } } }
+```
+
+| `model` | 判断するもの |
+| --- | --- |
+| `{ "kind": "claude-code", "model"?: "sonnet", "command"?: "claude" }` | Claude Code をヘッドレス（`claude -p`）で動かす。このマシンでいまログインしているやり方のままなので、自分のサブスクリプションで動く。従量課金に切り替わらないよう `ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` を環境から外し、ツールなし、MCP サーバーなし、Claude Code の設定なしで、空のフォルダで動かす。 |
+| `{ "kind": "local", "url": "http://127.0.0.1:11434/v1", "model": "..." }` | このマシンのモデル。OpenAI 互換の chat completions API（llama.cpp、LM Studio、Ollama など）。記憶をマシンの外に出さないよう、URL はこのマシンに限る。 |
+
+モデルにはその日のログ、`USER.md`、`MEMORY.md`、事実を渡し、計画を JSON で答えさせる。書く前に計画を確かめる: 形と、出どころがすべてその日のログの行であること。
+
 ## ツール
 
 | ツール | すること |
@@ -128,7 +154,7 @@ pnpm check                       # Biome の lint と format の確認。pnpm fo
 pnpm typecheck && pnpm test
 ```
 
-記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 夜の判断と時刻: [docs/adr/0004-night-model-and-schedule.md](adr/0004-night-model-and-schedule.md)。
 
 ## ホスティング（後で）
 
