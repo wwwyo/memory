@@ -9,33 +9,54 @@
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
-> **Status: early.** Runs on your own machine as one local MCP server with one SQLite file. Two tools, one owner. No consolidation or semantic search yet. A hosted version comes later.
+> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools, one owner. The nightly job that writes facts applies a night's decisions, but how it decides is not built yet. A hosted version comes later.
 
 ## How it remembers
 
-- **Forever.** Every record is kept, append-only. There is no screen for browsing it; you talk to your AI.
-- **Forgetting is overwriting.** Correct yourself the way you would with a person. The new memory replaces the old one in recall; the old words stay on record. No delete command, no folders.
-- **Strength without rules.** Unused memories fade and memories that keep coming up stay strong, by one formula ([src/memory/strength.ts](src/memory/strength.ts)).
-- **Grounded.** Every recalled memory comes with the original records it rests on, so a wrong recall can be checked and the source shown.
-- **In your language.** Kept exactly as spoken. Nothing is translated.
+- **Plain files you own.** Facts are Markdown, one fact per file, in one flat folder. Read them, grep them, back them up. Git keeps every earlier version.
+- **Forever.** The raw log of conversation and tool calls is append-only. Nothing is deleted. There is no screen for browsing it; you talk to your AI.
+- **Searched like code.** Your AI searches facts with `rg`, ripgrep's arguments and output, rephrasing as it goes. Matching facts come most-retrievable first. No embeddings, no semantic search.
+- **Written while you sleep.** During the day only the raw log grows. At night, dreaming turns the day into facts: it adds them, overwrites the ones you corrected, and rewrites `USER.md` and `MEMORY.md`.
+- **Forgetting is overwriting.** Correct yourself the way you would with a person. The fact is rewritten in place; Git keeps what it said before. No delete command.
+- **Strength from FSRS.** A fact used without correction gets stronger (Good), a corrected one weaker (Again), and an unused one is kept but sinks in the ranking. Something you ask it not to forget starts strong (Easy). See [src/memory/fsrs.ts](src/memory/fsrs.ts).
+- **Grounded and in your language.** Every fact points to the raw log lines it came from, kept exactly as said. Nothing is translated.
+
+## The memory folder
+
+`~/.seahorse` by default (set `SEAHORSE_DIR` or pass `--dir <path>` to move it). The folder is readable by you only, and every file in it too.
+
+| Path | What it holds | Who writes it |
+| --- | --- | --- |
+| `SOUL.md` | Who the assistant is and how it behaves. Always in context. | You or your AI (`edit`) |
+| `USER.md` | What the assistant should always know about you, at most 4,000 characters. Always in context. | Rewritten every night; your AI may `edit` it |
+| `AGENTS.md` | How to use this memory. Always in context. | seahorse (not editable over MCP) |
+| `MEMORY.md` | The most important points and a table of contents. Read before searching. | Rewritten every night; your AI may `edit` it |
+| `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | The nightly job only |
+| `log/<day>.jsonl` | The raw log: conversation and every tool call, one JSON line each. Append-only. | seahorse and `seahorse log` |
+
+A fact file:
+
+```markdown
+---
+about: [owner, garden]
+date: 2026-12-02
+source: [log/2026-12-02.jsonl#L14]
+S: 3.7145
+D: 5.1618
+last_used: 2026-12-02
+---
+The owner waters the tomatoes every morning.
+```
 
 ## Run it on your machine
 
-You need Node 22.18 or later (the repository pins Node 26 with mise). Nothing is built; Node runs the TypeScript directly.
+You need Node 22.18 or later (the repository pins Node 26 with mise) and Git. Nothing is built; Node runs the TypeScript directly.
 
 ```bash
 git clone https://github.com/wwwyo/seahorse.git
 cd seahorse
 pnpm install
 ```
-
-Your memory lives in one file, `~/.seahorse/memory.db` by default (set `SEAHORSE_DB` or pass `--db <path>` to move it). The default folder, the file and its WAL files are readable by you only. To back it up while clients are running, let SQLite write a consistent copy (recent writes may still sit in `memory.db-wal`, so copying `memory.db` alone can miss them):
-
-```bash
-sqlite3 ~/.seahorse/memory.db ".backup '$HOME/seahorse-backup.db'"
-```
-
-Or stop every client first and copy `memory.db` together with any `memory.db-wal` next to it.
 
 ### Mount it over stdio (recommended)
 
@@ -52,7 +73,7 @@ Most MCP clients start a local server themselves. Give the client this command, 
 }
 ```
 
-Every client gets its own seahorse process, and all of them share the one file, so what you tell one AI the others can recall. Over stdio there is no token: only the client that started the process can talk to it.
+Every client gets its own seahorse process, and all of them share the one folder, so what one AI keeps the others can find. Over stdio there is no token: only the client that started the process can talk to it.
 
 ### Or over HTTP on 127.0.0.1
 
@@ -69,32 +90,46 @@ pnpm start:http                    # http://127.0.0.1:8791/mcp (--port to change
 
 It listens on 127.0.0.1 only, and refuses any request without the token, with another host name, or sent from a web page (an `Origin` header). Without `SEAHORSE_TOKEN` it does not start.
 
+### Add conversation to the raw log
+
+The tools record their own calls. To give the nightly job the conversation too, a client pipes it in, one JSON object per line:
+
+```bash
+echo '{"speaker":"owner","text":"I water the tomatoes every morning","client":"my-client"}' \
+  | node /absolute/path/to/seahorse/src/local/main.ts log
+```
+
+Each line is appended as said, with the time; seahorse prints where it went (`log/<day>.jsonl#L<n>`). If any line is malformed, nothing is appended.
+
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
-| `remember` | Keeps the words as spoken, with speaker and source. `supersedes` overwrites older memories. |
-| `recall` | Returns matching memories, strongest first, each with its original records (`sources`). Recalling strengthens a memory. |
+| `rg` | Searches `facts/` with ripgrep's arguments (`["-i", "tomato"]`, `-l`, `-c`, `-C 2`, `-w`, `-g` and more) and prints ripgrep's output. Files come most-retrievable first. |
+| `read` | Reads `SOUL.md`, `USER.md`, `AGENTS.md`, `MEMORY.md`, a fact, or raw log lines, numbered. |
+| `edit` | Replaces text in `SOUL.md`, `USER.md` or `MEMORY.md`; an empty `old_string` appends. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and the night turns it into a fact. |
 
-The tools are the same over stdio, local HTTP and the hosted adapter. seahorse does not depend on any one client; any MCP client works.
+seahorse does not depend on any one client; any MCP client works.
 
 ## Develop
 
 ```bash
 mise install
 pnpm install
-pnpm start                       # stdio, against ~/.seahorse/memory.db
+pnpm start                       # stdio, against ~/.seahorse
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
-pnpm typecheck && pnpm test && pnpm build
+pnpm typecheck && pnpm test
 ```
+
+Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md).
 
 ## Hosted (later)
 
-`src/hosted/` keeps a Cloudflare Worker adapter: the same tools at `POST /mcp`, with one Durable Object holding the owner's SQLite storage. It is not deployed and not the way to run seahorse today; it stays so the shared code keeps building for it (`pnpm build` bundles it, `pnpm hosted:dev` runs it). A hosted service still needs accounts, one vault per account, and a way to move a local file into it. Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md).
+A hosted version comes after the local one, built on the same Markdown memory. Nothing hosted exists yet.
 
 | Secret | Where | Purpose |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | Your shell for local HTTP; `.dev.vars` for `pnpm hosted:dev` | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
+| `SEAHORSE_TOKEN` | Your shell, for local HTTP | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
 
 ## License
 

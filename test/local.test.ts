@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -7,8 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, expect, test } from 'vitest';
 import { startHttp } from '../src/local/http.ts';
-import { openSqlite } from '../src/local/sqlite.ts';
-import { storeWithClock } from './helpers.ts';
+import { Memory } from '../src/memory/memory.ts';
 
 const MAIN = join(import.meta.dirname, '../src/local/main.ts');
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -16,66 +16,98 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function tempDb(): string {
+function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  return join(dir, 'nested', 'memory.db');
+  return join(dir, 'nested', 'memory');
 }
 
 /** One AI client mounting seahorse over stdio, the way a desktop client starts a local MCP server. */
-async function stdioClient(db: string, name: string): Promise<Client> {
+async function stdioClient(dir: string, name: string): Promise<Client> {
   const client = new Client({ name, version: '0.0.0' });
   await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [MAIN, '--db', db], stderr: 'pipe' }),
+    new StdioClientTransport({ command: process.execPath, args: [MAIN, '--dir', dir], stderr: 'pipe' }),
   );
   cleanups.push(() => client.close());
   return client;
 }
 
 function firstText(result: unknown): string {
-  return (result as { content: { text: string }[] }).content[0]?.text ?? 'null';
+  return (result as { content: { text: string }[] }).content[0]?.text ?? '';
 }
 
+const FACT = [
+  '---',
+  'about: [owner]',
+  'date: 2026-12-01',
+  'source: []',
+  'S: 3.7',
+  'D: 5',
+  'last_used: 2026-12-01',
+  '---',
+  '猫の名前はモチ',
+  '',
+].join('\n');
+
 test('two clients on the same machine share one memory over stdio', { timeout: 20_000 }, async () => {
-  const db = tempDb();
-  const a = await stdioClient(db, 'client-a');
-  const b = await stdioClient(db, 'client-b');
+  const dir = tempDir();
+  const a = await stdioClient(dir, 'client-a');
+  const b = await stdioClient(dir, 'client-b');
+  expect((await a.listTools()).tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
 
-  expect((await a.listTools()).tools.map((t) => t.name).sort()).toEqual(['recall', 'remember']);
-  await a.callTool({
-    name: 'remember',
-    arguments: { text: '猫の名前はモチ', speaker: 'owner', source: { kind: 'chat', client: 'client-a' }, lang: 'ja' },
-  });
+  await a.callTool({ name: 'edit', arguments: { file: 'MEMORY.md', old_string: '', new_string: '- 猫の名前はモチ' } });
+  expect(firstText(await b.callTool({ name: 'read', arguments: { path: 'MEMORY.md' } }))).toContain('猫の名前はモチ');
 
-  const hits = JSON.parse(firstText(await b.callTool({ name: 'recall', arguments: { query: '猫の名前' } }))) as {
-    content: string;
-    sources: { source: { client: string } }[];
-  }[];
-  expect(hits[0]?.content).toBe('猫の名前はモチ');
-  expect(hits[0]?.sources[0]?.source.client).toBe('client-a');
+  // Facts come from the nightly job; here one is put in place by hand.
+  new Memory(dir).write('facts/cat.md', FACT);
+  expect(firstText(await b.callTool({ name: 'rg', arguments: { args: ['モチ'] } }))).toBe(
+    'facts/cat.md:9:猫の名前はモチ\n',
+  );
+
+  const refused = (await a.callTool({
+    name: 'edit',
+    arguments: { file: 'AGENTS.md', old_string: '', new_string: 'x' },
+  })) as {
+    isError?: boolean;
+  };
+  expect(refused.isError).toBe(true);
+
+  // Every call is in the raw log, and the edit is in the memory's Git history.
+  const log = readFileSync(join(dir, 'log', `${new Memory(dir).today()}.jsonl`), 'utf8');
+  expect(log).toContain('"tool":"rg"');
+  expect(log).toContain('"files":["facts/cat.md"]');
+  expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toContain('edit MEMORY.md');
 
   // Windows has no owner/group/other bits, so only POSIX can check the exact modes.
   if (process.platform !== 'win32') {
-    for (const file of [db, `${db}-wal`, `${db}-shm`]) expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(statSync(join(db, '..')).mode & 0o777).toBe(0o700);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(dir, 'MEMORY.md')).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, 'log', `${new Memory(dir).today()}.jsonl`)).mode & 0o777).toBe(0o600);
   }
 });
 
-test('a failed transaction leaves nothing behind', () => {
-  const sql = openSqlite(':memory:');
-  sql.exec('CREATE TABLE t (x INTEGER)');
-  expect(() =>
-    sql.transaction(() => {
-      sql.exec('INSERT INTO t VALUES (1)');
-      throw new Error('boom');
-    }),
-  ).toThrow('boom');
-  expect(sql.exec('SELECT * FROM t')).toEqual([]);
+test('seahorse log appends conversation to the raw log, all or nothing', () => {
+  const dir = tempDir();
+  const run = (input: string) => spawnSync(process.execPath, [MAIN, 'log', '--dir', dir], { input, encoding: 'utf8' });
+  const ok = run('{"speaker":"owner","text":"トマトに毎朝水をやる","client":"test"}\n');
+  expect(ok.status).toBe(0);
+  expect(ok.stdout).toMatch(/^log\/\d{4}-\d{2}-\d{2}\.jsonl#L1\n$/);
+
+  const bad = run('{"speaker":"owner","text":"一行目"}\nnot json\n');
+  expect(bad.status).toBe(1);
+  const lines = readFileSync(join(dir, ok.stdout.trim().split('#')[0] as string), 'utf8')
+    .trim()
+    .split('\n');
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0] as string)).toMatchObject({
+    kind: 'message',
+    speaker: 'owner',
+    text: 'トマトに毎朝水をやる',
+  });
 });
 
 async function httpServer(token: string | undefined): Promise<{ server: Server; port: number }> {
-  const { store } = storeWithClock();
-  const server = await startHttp({ port: 0, token, store });
+  const server = await startHttp({ port: 0, token, memory: new Memory(tempDir(), { git: false }) });
   cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
   return { server, port: (server.address() as AddressInfo).port };
 }
@@ -116,7 +148,7 @@ test('local HTTP answers MCP on 127.0.0.1 with the token', async () => {
   const res = await post(port, { Authorization: 'Bearer test-token' });
   expect(res.status).toBe(200);
   const body = (await res.json()) as { result: { tools: { name: string }[] } };
-  expect(body.result.tools.map((t) => t.name).sort()).toEqual(['recall', 'remember']);
+  expect(body.result.tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
 });
 
 test('local HTTP refuses a wrong token, a missing token, web pages and other host names', async () => {

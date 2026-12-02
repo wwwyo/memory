@@ -2,7 +2,7 @@ const encoder = new TextEncoder();
 
 /**
  * Checks `Authorization: Bearer <token>` in constant time.
- * Without a configured token every request is refused, so a missing secret never leaves the Worker open.
+ * Without a configured token every request is refused, so a missing secret never leaves the server open.
  */
 export async function isAuthorized(header: string | null, expected: string | undefined): Promise<boolean> {
   if (!expected) return false;
