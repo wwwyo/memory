@@ -205,3 +205,38 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
   expect(log).toContain('"kind":"session","client":"test-client"');
   expect(log).not.toContain('dream_');
 });
+
+test('use: a search is not a use, a read is a weak one (Hard), a reply relying on it is a strong one (Good)', () => {
+  const { dir, memory, at } = memoryWithLog('2026-12-03', {});
+  for (const name of ['searched.md', 'read.md', 'relied.md']) {
+    memory.writeFact({
+      name,
+      s: 5,
+      d: 5,
+      about: [],
+      date: '2026-11-01',
+      source: [],
+      lastUsed: '2026-11-01',
+      text: name,
+    });
+  }
+  at('2026-12-02T10:00:00');
+  memory.log({
+    kind: 'tool',
+    tool: 'rg',
+    args: ['x'],
+    files: ['facts/searched.md', 'facts/read.md', 'facts/relied.md'],
+  });
+  memory.log({ kind: 'tool', tool: 'read', args: { path: 'facts/read.md' }, files: ['facts/read.md'] });
+  memory.log({ kind: 'tool', tool: 'read', args: { path: 'facts/relied.md' }, files: ['facts/relied.md'] });
+  memory.log({ kind: 'message', speaker: 'assistant', text: 'relied' });
+  at('2026-12-03T03:00:00');
+
+  expect(applyDream(memory, beginDream(memory).token, { used: ['relied.md'] }).graded).toBe(2);
+  const fact = (name: string) => parseFact(name, readFileSync(join(dir, 'facts', name), 'utf8'));
+  expect(fact('searched.md')).toMatchObject({ s: 5, lastUsed: '2026-11-01' });
+  expect(fact('read.md').lastUsed).toBe('2026-12-02');
+  expect(fact('relied.md').lastUsed).toBe('2026-12-02');
+  expect(fact('read.md').s).toBeGreaterThan(5);
+  expect(fact('relied.md').s).toBeGreaterThan(fact('read.md').s);
+});

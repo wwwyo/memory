@@ -32,7 +32,9 @@ export interface DreamStatus {
   last_dream: string | null;
   /** The last day of raw log turned into facts, or null. */
   dreamed_through: string | null;
-  /** Sessions started since the last dream (before any dream, all of them). */
+  /** Where the count starts: the last dream, or before any dream the first thing the memory recorded. */
+  since: string | null;
+  /** Sessions started since then. */
   sessions_since: number;
   /** Past days of raw log not dreamed yet, oldest first. */
   days_waiting: string[];
@@ -69,6 +71,7 @@ export function dreamStatus(memory: Memory): DreamStatus {
   return {
     last_dream: state.at ?? null,
     dreamed_through: state.through ?? null,
+    since: since ?? null,
     sessions_since: since === undefined ? 0 : sessionsSince(memory, since, state.at === undefined),
     days_waiting: daysToDream(memory),
     running: heldLock(memory) !== undefined,
@@ -97,7 +100,11 @@ export function applyDream(memory: Memory, token: string, plan: NightPlan): DayD
   checkSources(memory, lock.day, plan);
   // The day is marked done together with its facts, so a day is not dreamed twice.
   const state: State = { through: lock.day, at: memory.now().toISOString() };
-  const result = applyNight(memory, plan, lock.day, { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` });
+  const result = applyNight(memory, plan, {
+    day: lock.day,
+    read: factsRead(memory, lock.day),
+    files: { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` },
+  });
   releaseLock(memory);
   return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
 }
@@ -187,6 +194,18 @@ function events(memory: Memory, day: string): { at?: unknown; kind?: unknown }[]
         return [];
       }
     });
+}
+
+/** Facts an AI read on that day (with read; a search alone does not count). */
+export function factsRead(memory: Memory, day: string): string[] {
+  const names = events(memory, day).flatMap((event) => {
+    const e = event as { kind?: unknown; tool?: unknown; files?: unknown };
+    if (e.kind !== 'tool' || e.tool !== 'read' || !Array.isArray(e.files)) return [];
+    return e.files.flatMap((file) =>
+      typeof file === 'string' && file.startsWith('facts/') ? [file.slice('facts/'.length)] : [],
+    );
+  });
+  return [...new Set(names)];
 }
 
 function firstEvent(memory: Memory): string | undefined {

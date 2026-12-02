@@ -1,0 +1,12 @@
+{
+  "name": "seahorse",
+  "owner": { "name": "wwwyo" },
+  "description": "seahorse, a long-term memory shared by every AI you use.",
+  "plugins": [
+    {
+      "name": "seahorse",
+      "source": "./integrations/claude-code",
+      "description": "The seahorse memory in Claude Code: MCP server, hooks, background dreaming and a dream skill."
+    }
+  ]
+}

@@ -51,7 +51,7 @@ export const DREAM_PROMPT = [
 ].join('\n');
 
 export function buildServer(memory: Memory): McpServer {
-  const server = new McpServer({ name: 'seahorse', version: '0.3.0' }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: 'seahorse', version: '0.4.0' }, { instructions: SERVER_INSTRUCTIONS });
   server.server.oninitialized = () => {
     try {
       // Each session is logged, so a client can tell from dream_status how much the memory was used.

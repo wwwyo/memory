@@ -15,3 +15,5 @@ jobs:
       - run: pnpm check
       - run: pnpm typecheck
       - run: pnpm test
+      - name: The plugin's bundled server matches the source
+        run: pnpm build:plugin && git diff --exit-code integrations/claude-code/server

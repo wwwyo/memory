@@ -17,7 +17,7 @@ Core actions:
 seahorse/
 ├── src/
 │   ├── local/
-│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`
+│   │   ├── main.ts       The way to run seahorse: CLI, MCP over stdio (default), `http` on 127.0.0.1, `log`, `status`
 │   │   └── http.ts       Local Streamable HTTP: 127.0.0.1 only, checks Host, Origin and the token
 │   ├── memory/
 │   │   ├── memory.ts     The memory folder and its rules (the source of truth for them): read, edit, log, Git
@@ -31,6 +31,10 @@ seahorse/
 │   ├── mcp/server.ts     The MCP tools rg / read / edit, USER.md / MEMORY.md as resources, the dream prompt and dream_* tools
 │   ├── http.ts           Routing and auth on web Request/Response, used by local HTTP
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
+├── integrations/
+│   └── claude-code/      The Claude Code plugin: .mcp.json, hooks/ (hook.mjs), skills/dream, server/seahorse.mjs
+│                         (a bundle of src/ made by `pnpm build:plugin`; never edit it by hand)
+├── .claude-plugin/       marketplace.json, so the plugin installs from this repository
 ├── test/                 Vitest in Node; the memory runs in a temp folder, the CLI is spawned over stdio
 ├── assets/logo/          Logo, symbol and wordmark SVGs (light and dark)
 └── docs/                 Shared documents (README.ja.md, adr/)
@@ -48,6 +52,7 @@ pnpm start:http                  # 127.0.0.1:8791/mcp; needs SEAHORSE_TOKEN, whi
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
 pnpm typecheck
 pnpm test
+pnpm build:plugin                # rebuild integrations/claude-code/server/seahorse.mjs from src/
 ```
 
 - `src/` runs on plain Node with type stripping (no build), so only erasable TypeScript (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.
@@ -58,9 +63,9 @@ pnpm test
 
 ## Rules
 
-- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS, every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
-- **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to any particular client, other repositories, or business matters; those may point here, never the other way.
-- **No dependency on any one client.** Nothing client-specific in code, tool names or descriptions.
+- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS (a search is not a use, a read is a weak use graded Hard, a reply relying on a fact is a strong use graded Good, a correction is Again), every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
+- **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to other repositories or business matters, or to any particular client outside the parts about its `integrations/` packaging; those may point here, never the other way.
+- **No dependency on any one client.** Nothing client-specific in `src/`, tool names or descriptions. The one exception is `integrations/<client>/`: thin packaging for one client, which reaches seahorse only through its CLI and MCP and holds none of the memory's rules. After changing `src/`, run `pnpm build:plugin` and commit the bundle (CI checks it).
 - **No UI.** Clients reach memory only through MCP.
 - **Never handle secret values.** Only names and places (`SEAHORSE_TOKEN` in the owner's shell).
 - **Local first.** Every feature works in the local process; a hosted version comes later, on the same memory. Nothing published, deployed or put on a domain by agents: deploys, domains and cloud resources are created by the owner, and agents write the steps.

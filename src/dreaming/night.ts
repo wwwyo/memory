@@ -4,17 +4,21 @@
 // corrected facts, (3) adds new facts and merges events, (4) updates every graded fact's S and D, and
 // (5) rewrites USER.md and MEMORY.md. Nothing is deleted.
 //
+// How a use counts. A fact that only came up in a search (rg) is not a use. A fact an AI read is a weak use,
+// graded Hard, found in the raw log without judgment. A fact the day's replies actually relied on is a strong
+// use, graded Good; that takes judgment, so it is the plan's "used". A corrected fact is graded Again.
+//
 // Steps 1, 3 and 5 need judgment: reading a conversation and deciding what changed. A client's model does
 // that and answers with a NightPlan (dream.ts, plan.ts). applyNight does the rest, the same way every time,
 // and checks the whole plan before it writes anything.
 
 import { daysBetween, FACT_NAME, type Fact } from '../memory/fact.ts';
-import { AGAIN, EASY, GOOD, initial, review } from '../memory/fsrs.ts';
+import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
 import { type Memory, MemoryError, USER_MAX_CHARS } from '../memory/memory.ts';
 
 /** What one night decided. File names are names inside facts/. */
 export interface NightPlan {
-  /** Facts that were used and not corrected: graded Good. */
+  /** Facts the day's replies relied on and did not correct: graded Good. */
   used?: string[];
   /** Facts that were corrected or merged: rewritten in place and graded Again. */
   overwrite?: { name: string; text: string; about?: string[]; source?: string[] }[];
@@ -32,20 +36,28 @@ export interface NightResult {
   added: string[];
 }
 
-/**
- * Apply one night's plan for the given day of raw log (default today): new facts carry that day as their date.
- * `files` are written in the same lock and the same commit, so a night's progress is recorded with its facts.
- */
-export function applyNight(
-  memory: Memory,
-  plan: NightPlan,
-  day = memory.today(),
-  files: Record<string, string> = {},
-): NightResult {
-  return memory.locked(() => applyLocked(memory, plan, day, files));
+export interface NightOptions {
+  /** The day of raw log the plan is for (default today): new facts carry it as their date. */
+  day?: string;
+  /** Facts read that day (a weak use): graded Hard unless the plan used or overwrote them. */
+  read?: string[];
+  /** Files written in the same lock and the same commit, so a day's progress is recorded with its facts. */
+  files?: Record<string, string>;
 }
 
-function applyLocked(memory: Memory, plan: NightPlan, day: string, files: Record<string, string>): NightResult {
+/** Apply one day's plan. The whole plan is checked before anything is written. */
+export function applyNight(memory: Memory, plan: NightPlan, options: NightOptions = {}): NightResult {
+  const { day = memory.today(), read = [], files = {} } = options;
+  return memory.locked(() => applyLocked(memory, plan, day, read, files));
+}
+
+function applyLocked(
+  memory: Memory,
+  plan: NightPlan,
+  day: string,
+  read: string[],
+  files: Record<string, string>,
+): NightResult {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
     const fact = known.get(name);
@@ -84,6 +96,18 @@ function applyLocked(memory: Memory, plan: NightPlan, day: string, files: Record
     memory.writeFact({
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), GOOD),
+      lastUsed: later(fact.lastUsed, day),
+    });
+    graded++;
+  }
+  const used = new Set(plan.used ?? []);
+  for (const name of new Set(read)) {
+    const fact = known.get(name);
+    // A fact read that day may have been renamed or never existed (a typo in a read); it is skipped then.
+    if (!fact || used.has(name) || overwritten.has(name)) continue;
+    memory.writeFact({
+      ...fact,
+      ...review(fact, daysBetween(fact.lastUsed, day), HARD),
       lastUsed: later(fact.lastUsed, day),
     });
     graded++;
