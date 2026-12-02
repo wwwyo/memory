@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -54,9 +54,19 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   const a = await stdioClient(dir, 'client-a');
   const b = await stdioClient(dir, 'client-b');
   expect((await a.listTools()).tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
+  expect((await a.listResources()).resources.map((r) => r.uri)).toEqual([
+    'seahorse:///USER.md',
+    'seahorse:///MEMORY.md',
+  ]);
+  expect(a.getInstructions()).toContain('seahorse:///USER.md');
+  expect(a.getInstructions()).not.toMatch(/SOUL|AGENTS/);
 
   await a.callTool({ name: 'edit', arguments: { file: 'MEMORY.md', old_string: '', new_string: '- 猫の名前はモチ' } });
   expect(firstText(await b.callTool({ name: 'read', arguments: { path: 'MEMORY.md' } }))).toContain('猫の名前はモチ');
+  const resource = await b.readResource({ uri: 'seahorse:///MEMORY.md' });
+  expect(resource.contents[0]).toMatchObject({ uri: 'seahorse:///MEMORY.md', mimeType: 'text/markdown' });
+  expect((resource.contents[0] as { text: string }).text).toContain('- 猫の名前はモチ');
+  expect(existsSync(join(dir, 'SOUL.md')) || existsSync(join(dir, 'AGENTS.md'))).toBe(false);
 
   // Facts come from the nightly job; here one is put in place by hand.
   new Memory(dir).write('facts/cat.md', FACT);

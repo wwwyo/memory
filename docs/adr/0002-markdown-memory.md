@@ -1,6 +1,6 @@
 # 0002: Markdown memory, searched with rg, written at night
 
-Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds.
+Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds. The always-in-context files are changed by [0003](0003-notes-as-resources.md).
 
 ## Context
 

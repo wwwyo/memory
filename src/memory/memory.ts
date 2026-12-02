@@ -1,9 +1,7 @@
 // The memory is a folder of plain files, kept in Git:
 //
-//   SOUL.md     who the assistant is and how it behaves        always in context, editable
-//   USER.md     what it should always know about the owner     always in context, editable, at most 4,000 characters
-//   AGENTS.md   how to use this memory                         always in context, not editable through MCP
-//   MEMORY.md   the most important points and a table of contents; read before searching; editable
+//   USER.md     what an AI should always know about the owner  a resource to load at the start, editable, at most 4,000 characters
+//   MEMORY.md   the most important points and a table of contents; a resource; read before searching; editable
 //   facts/      one fact per Markdown file, flat (fact.ts)     written only by the nightly job
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
 //
@@ -13,6 +11,10 @@
 // 3. Strength comes from FSRS (fsrs.ts). Unused facts are kept and only sink in the ranking.
 // 4. Every fact points back to the raw log lines it came from.
 // 5. Facts stay in the language they were said in. Nothing is translated.
+//
+// Who an assistant is and how it behaves belong to the client, not to the memory, so there is no SOUL.md or
+// AGENTS.md here; how to use the memory is the MCP server's instructions. A folder made by an earlier version
+// may still hold them: they are left as they are and no longer read.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -30,8 +32,9 @@ import { join } from 'node:path';
 import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact } from './fact.ts';
 import { parseRgArgs, type RgResult, rg } from './rg.ts';
 
-export const ALWAYS = ['SOUL.md', 'USER.md', 'AGENTS.md', 'MEMORY.md'] as const;
-export const EDITABLE = ['SOUL.md', 'USER.md', 'MEMORY.md'] as const;
+/** The two notes at the top of the folder: offered as MCP resources and editable. */
+export const NOTES = ['USER.md', 'MEMORY.md'] as const;
+export const EDITABLE = NOTES;
 export type Editable = (typeof EDITABLE)[number];
 export const USER_MAX_CHARS = 4_000;
 const READ_LIMIT = 2_000;
@@ -39,22 +42,8 @@ const READ_LIMIT = 2_000;
 const LOCK_WAIT_MS = 10_000;
 const LOCK_STALE_MS = 30_000;
 
-const STARTERS: Record<(typeof ALWAYS)[number], string> = {
-  'SOUL.md': '# SOUL\n\nWho the assistant is and how it behaves.\n',
-  'USER.md': '# USER\n\nWhat the assistant should always know about the owner. Rewritten every night.\n',
-  'AGENTS.md': [
-    '# AGENTS',
-    '',
-    'How to use this memory.',
-    '',
-    '- SOUL.md, USER.md, AGENTS.md and MEMORY.md are always in context. Read MEMORY.md before searching.',
-    '- Search facts with rg, rephrasing and searching again as needed. Files come most-retrievable first.',
-    '- Read a fact with read, and follow its source to the raw log lines when you need the exact words.',
-    '- When the owner asks you to remember something, append it to MEMORY.md with edit.',
-    '  The nightly job moves it into a fact.',
-    '- Do not write facts. Corrections are found in the conversation and applied at night.',
-    '',
-  ].join('\n'),
+const STARTERS: Record<(typeof NOTES)[number], string> = {
+  'USER.md': '# USER\n\nWhat an AI should always know about the owner. Rewritten every night.\n',
   'MEMORY.md': '# MEMORY\n\nThe most important points, and what is in this memory.\n',
 };
 
@@ -82,7 +71,7 @@ export class Memory {
     this.now = options.now ?? (() => new Date());
     mkdirSync(join(dir, 'facts'), { recursive: true, mode: 0o700 });
     mkdirSync(join(dir, 'log'), { recursive: true, mode: 0o700 });
-    for (const name of ALWAYS) {
+    for (const name of NOTES) {
       const path = join(dir, name);
       try {
         // wx: two processes starting at once must not overwrite each other.
@@ -130,11 +119,11 @@ export class Memory {
     return rg(files, options);
   }
 
-  /** Lines of SOUL/USER/AGENTS/MEMORY.md, a fact, or a raw log file, numbered from 1. */
+  /** Lines of USER.md or MEMORY.md, a fact, or a raw log file, numbered from 1. */
   read(path: string, offset = 1, limit = READ_LIMIT): string {
     const clean = path.replace(/^\.\//, '');
     const allowed =
-      (ALWAYS as readonly string[]).includes(clean) ||
+      (NOTES as readonly string[]).includes(clean) ||
       (/^facts\/[^/]+$/.test(clean) && FACT_NAME.test(clean.slice(6))) ||
       /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/.test(clean);
     const full = join(this.dir, clean);
@@ -150,7 +139,12 @@ export class Memory {
       .join('\n');
   }
 
-  /** Replace oldString with newString in SOUL.md, USER.md or MEMORY.md. An empty oldString appends. */
+  /** USER.md or MEMORY.md, whole, as an MCP resource gives it. */
+  note(name: Editable): string {
+    return readFileSync(join(this.dir, name), 'utf8');
+  }
+
+  /** Replace oldString with newString in USER.md or MEMORY.md. An empty oldString appends. */
   edit(file: string, oldString: string, newString: string, replaceAll = false): void {
     if (!(EDITABLE as readonly string[]).includes(file)) {
       throw new MemoryError(`only ${EDITABLE.join(', ')} can be edited; facts are written at night`);

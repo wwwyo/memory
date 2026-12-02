@@ -9,7 +9,7 @@
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
-> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools, one owner. The nightly job that writes facts applies a night's decisions, but how it decides is not built yet. A hosted version comes later.
+> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and two resources, one owner. The nightly job that writes facts applies a night's decisions, but how it decides is not built yet. A hosted version comes later.
 
 ## How it remembers
 
@@ -27,10 +27,8 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 
 | Path | What it holds | Who writes it |
 | --- | --- | --- |
-| `SOUL.md` | Who the assistant is and how it behaves. Always in context. | You or your AI (`edit`) |
-| `USER.md` | What the assistant should always know about you, at most 4,000 characters. Always in context. | Rewritten every night; your AI may `edit` it |
-| `AGENTS.md` | How to use this memory. Always in context. | seahorse (not editable over MCP) |
-| `MEMORY.md` | The most important points and a table of contents. Read before searching. | Rewritten every night; your AI may `edit` it |
+| `USER.md` | What your AIs should always know about you, at most 4,000 characters. An MCP resource to load at the start of each conversation. | Rewritten every night; your AI may `edit` it |
+| `MEMORY.md` | The most important points and a table of contents. An MCP resource; read before searching. | Rewritten every night; your AI may `edit` it |
 | `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | The nightly job only |
 | `log/<day>.jsonl` | The raw log: conversation and every tool call, one JSON line each. Append-only. | seahorse and `seahorse log` |
 
@@ -106,8 +104,15 @@ Each line is appended as said, with the time; seahorse prints where it went (`lo
 | Tool | What it does |
 | --- | --- |
 | `rg` | Searches `facts/` with ripgrep's arguments (`["-i", "tomato"]`, `-l`, `-c`, `-C 2`, `-w`, `-g` and more) and prints ripgrep's output. Files come most-retrievable first. |
-| `read` | Reads `SOUL.md`, `USER.md`, `AGENTS.md`, `MEMORY.md`, a fact, or raw log lines, numbered. |
-| `edit` | Replaces text in `SOUL.md`, `USER.md` or `MEMORY.md`; an empty `old_string` appends. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and the night turns it into a fact. |
+| `read` | Reads `USER.md`, `MEMORY.md`, a fact, or raw log lines, numbered. |
+| `edit` | Replaces text in `USER.md` or `MEMORY.md`; an empty `old_string` appends. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and the night turns it into a fact. |
+
+| Resource | What it holds |
+| --- | --- |
+| `seahorse:///USER.md` | `USER.md`, whole. |
+| `seahorse:///MEMORY.md` | `MEMORY.md`, whole. |
+
+A client that can load MCP resources into every conversation should load both; the server's instructions also ask the AI to read them with `read` when they are not there. Who your assistant is and how it behaves are your client's to keep, not the memory's, so seahorse has no persona file. How to use the memory comes with the server as its MCP instructions.
 
 seahorse does not depend on any one client; any MCP client works.
 
@@ -121,7 +126,7 @@ pnpm check                       # Biome lint + format check; pnpm format writes
 pnpm typecheck && pnpm test
 ```
 
-Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md).
+Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md).
 
 ## Hosted (later)
 
