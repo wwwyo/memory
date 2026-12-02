@@ -26,7 +26,10 @@ export async function startHttp({ port, token, store }: LocalHttpOptions): Promi
     try {
       const body = await readBody(req);
       if (body === undefined) {
-        res.writeHead(413, { 'Content-Type': 'text/plain' }).end('payload too large');
+        // Answer first, then drop the connection: the rest of the body is never read.
+        res
+          .writeHead(413, { 'Content-Type': 'text/plain', Connection: 'close' })
+          .end('payload too large', () => req.destroy());
         return;
       }
       const request = new Request(`http://${HOST}:${actualPort}${req.url ?? '/'}`, {
@@ -58,15 +61,28 @@ function refuse(req: IncomingMessage, port: number): { status: number; message: 
   return undefined;
 }
 
-async function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) return undefined;
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
+/** The body, or undefined once it passes the limit. The stream stays open so a 413 can still be sent. */
+function readBody(req: IncomingMessage): Promise<Buffer | undefined> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (chunk: Buffer) => {
+      if (tooLarge) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        tooLarge = true;
+        chunks.length = 0;
+        resolve(undefined);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!tooLarge) resolve(Buffer.concat(chunks));
+    });
+    req.on('error', reject);
+  });
 }
 
 function toHeaders(req: IncomingMessage): Headers {

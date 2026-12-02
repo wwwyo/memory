@@ -54,8 +54,11 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   expect(hits[0]?.content).toBe('猫の名前はモチ');
   expect(hits[0]?.sources[0]?.source.client).toBe('client-a');
 
-  for (const file of [db, `${db}-wal`, `${db}-shm`]) expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(statSync(join(db, '..')).mode & 0o777).toBe(0o700);
+  // Windows has no owner/group/other bits, so only POSIX can check the exact modes.
+  if (process.platform !== 'win32') {
+    for (const file of [db, `${db}-wal`, `${db}-shm`]) expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(join(db, '..')).mode & 0o777).toBe(0o700);
+  }
 });
 
 test('a failed transaction leaves nothing behind', () => {
@@ -124,4 +127,14 @@ test('local HTTP refuses a wrong token, a missing token, web pages and other hos
 
   const open = await httpServer(undefined);
   expect((await post(open.port, { Authorization: 'Bearer anything' })).status).toBe(401);
+});
+
+test('local HTTP answers 413 to a body over the limit instead of dropping the connection', async () => {
+  const { port } = await httpServer('test-token');
+  const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' },
+    body: 'x'.repeat(2 * 1024 * 1024),
+  });
+  expect(res.status).toBe(413);
 });

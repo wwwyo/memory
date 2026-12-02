@@ -29,7 +29,13 @@ cd seahorse
 pnpm install
 ```
 
-Your memory lives in one file, `~/.seahorse/memory.db` by default (set `SEAHORSE_DB` or pass `--db <path>` to move it). The default folder, the file and its WAL files are readable by you only. Back it up like any other file.
+Your memory lives in one file, `~/.seahorse/memory.db` by default (set `SEAHORSE_DB` or pass `--db <path>` to move it). The default folder, the file and its WAL files are readable by you only. To back it up while clients are running, let SQLite write a consistent copy (recent writes may still sit in `memory.db-wal`, so copying `memory.db` alone can miss them):
+
+```bash
+sqlite3 ~/.seahorse/memory.db ".backup '$HOME/seahorse-backup.db'"
+```
+
+Or stop every client first and copy `memory.db` together with any `memory.db-wal` next to it.
 
 ### Mount it over stdio (recommended)
 

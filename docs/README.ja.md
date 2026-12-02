@@ -31,7 +31,13 @@ cd seahorse
 pnpm install
 ```
 
-記憶はファイル 1 つに入る。既定は `~/.seahorse/memory.db`（`SEAHORSE_DB` か `--db <path>` で変えられる）。既定のフォルダ、ファイル、その WAL のファイルは本人だけが読める。ほかのファイルと同じようにバックアップする。
+記憶はファイル 1 つに入る。既定は `~/.seahorse/memory.db`（`SEAHORSE_DB` か `--db <path>` で変えられる）。既定のフォルダ、ファイル、その WAL のファイルは本人だけが読める。client が動いている間にバックアップするときは、SQLite に整った写しを作らせる（新しい書き込みは `memory.db-wal` にまだ残っていることがあり、`memory.db` だけを写すと抜けうる）:
+
+```bash
+sqlite3 ~/.seahorse/memory.db ".backup '$HOME/seahorse-backup.db'"
+```
+
+または client をすべて止めてから、`memory.db` を隣の `memory.db-wal`（あれば）と一緒に写す。
 
 ### stdio でつなぐ（おすすめ）
 
