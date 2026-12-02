@@ -1,19 +1,10 @@
-import { DatabaseSync } from 'node:sqlite';
-import type { Sql, SqlValue } from '../src/memory/sql-store.ts';
+import { openSqlite } from '../src/local/sqlite.ts';
 import { SqlMemoryStore } from '../src/memory/sql-store.ts';
 
-/** node:sqlite behind the same `Sql` interface the Durable Object provides. */
-export function memorySql(): Sql {
-  const db = new DatabaseSync(':memory:');
-  return {
-    exec: (query, ...bindings) => db.prepare(query).all(...bindings) as Record<string, SqlValue>[],
-  };
-}
-
-/** A store with a clock the test moves by hand. */
+/** A store on an in-memory SQLite database, with a clock the test moves by hand. */
 export function storeWithClock(start = Date.UTC(2026, 10, 29)) {
   const clock = { now: start };
-  const store = new SqlMemoryStore(memorySql(), () => clock.now);
+  const store = new SqlMemoryStore(openSqlite(':memory:'), () => clock.now);
   return { store, clock };
 }
 

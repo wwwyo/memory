@@ -1,5 +1,5 @@
 // The one implementation of MemoryStore. It speaks plain SQLite through a tiny `Sql` interface, so the
-// same code runs inside the Durable Object (vault.ts) and against node:sqlite in tests.
+// same code runs on a local SQLite file (src/local/sqlite.ts) and inside the hosted Durable Object.
 import type {
   Memory,
   MemoryRecord,
@@ -15,9 +15,12 @@ import { strength } from './strength.ts';
 
 export type SqlValue = string | number | null;
 
-/** Runs one statement and returns its rows. Statements in one call must not await in between. */
+/** Plain SQLite. Statements in one call must not await in between. */
 export interface Sql {
+  /** Runs one statement and returns its rows. */
   exec(query: string, ...bindings: SqlValue[]): Record<string, SqlValue>[];
+  /** Runs `fn` in one transaction: all of its statements land, or none do. */
+  transaction<T>(fn: () => T): T;
 }
 
 const SCHEMA = [
@@ -50,11 +53,15 @@ const SCHEMA = [
 export const DEFAULT_RECALL_LIMIT = 5;
 
 export class SqlMemoryStore implements MemoryStore {
-  constructor(
-    private readonly sql: Sql,
-    private readonly now: () => number = Date.now,
-  ) {
-    for (const statement of SCHEMA) sql.exec(statement);
+  private readonly sql: Sql;
+  private readonly now: () => number;
+
+  constructor(sql: Sql, now: () => number = Date.now) {
+    this.sql = sql;
+    this.now = now;
+    sql.transaction(() => {
+      for (const statement of SCHEMA) sql.exec(statement);
+    });
   }
 
   async remember(input: RememberInput): Promise<RememberResult> {
@@ -69,39 +76,44 @@ export class SqlMemoryStore implements MemoryStore {
     };
     const memoryId = crypto.randomUUID();
 
-    this.sql.exec(
-      'INSERT INTO records (id, at, speaker, text, lang, source_kind, source_client, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      record.id,
-      record.at,
-      record.speaker,
-      record.text,
-      record.lang ?? null,
-      record.source.kind,
-      record.source.client,
-      record.source.conversationId ?? null,
-    );
-    // For now a memory is the record itself. Consolidating records into meaning comes later,
-    // and must keep pointing back to the records through `evidence`.
-    this.sql.exec(
-      'INSERT INTO memories (id, content, lang, created_at, last_used_at, uses) VALUES (?, ?, ?, ?, ?, 0)',
-      memoryId,
-      record.text,
-      record.lang ?? null,
-      now,
-      now,
-    );
-    this.sql.exec('INSERT INTO evidence (memory_id, record_id) VALUES (?, ?)', memoryId, record.id);
-
-    // Forgetting is overwriting: the old memory stays on disk but is no longer recalled.
-    const superseded: string[] = [];
-    for (const id of new Set(input.supersedes ?? [])) {
-      const rows = this.sql.exec(
-        'UPDATE memories SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL RETURNING id',
-        memoryId,
-        id,
+    // One transaction: several AI clients may write to the same file at once, and a memory must
+    // never land without its record and evidence.
+    const superseded = this.sql.transaction(() => {
+      this.sql.exec(
+        'INSERT INTO records (id, at, speaker, text, lang, source_kind, source_client, conversation_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        record.id,
+        record.at,
+        record.speaker,
+        record.text,
+        record.lang ?? null,
+        record.source.kind,
+        record.source.client,
+        record.source.conversationId ?? null,
       );
-      if (rows.length > 0) superseded.push(id);
-    }
+      // For now a memory is the record itself. Consolidating records into meaning comes later,
+      // and must keep pointing back to the records through `evidence`.
+      this.sql.exec(
+        'INSERT INTO memories (id, content, lang, created_at, last_used_at, uses) VALUES (?, ?, ?, ?, ?, 0)',
+        memoryId,
+        record.text,
+        record.lang ?? null,
+        now,
+        now,
+      );
+      this.sql.exec('INSERT INTO evidence (memory_id, record_id) VALUES (?, ?)', memoryId, record.id);
+
+      // Forgetting is overwriting: the old memory stays on disk but is no longer recalled.
+      const done: string[] = [];
+      for (const id of new Set(input.supersedes ?? [])) {
+        const rows = this.sql.exec(
+          'UPDATE memories SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL RETURNING id',
+          memoryId,
+          id,
+        );
+        if (rows.length > 0) done.push(id);
+      }
+      return done;
+    });
 
     return { memoryId, recordId: record.id, superseded };
   }
@@ -110,12 +122,16 @@ export class SqlMemoryStore implements MemoryStore {
     const now = this.now();
     const limit = input.limit ?? DEFAULT_RECALL_LIMIT;
 
+    return this.sql.transaction(() => this.recallNow(input.query, limit, now));
+  }
+
+  private recallNow(query: string, limit: number, now: number): RecallHit[] {
     // Scaffold: score every live memory in memory. Replace with an index once there is real volume.
     const ranked = this.sql
       .exec('SELECT * FROM memories WHERE superseded_by IS NULL')
       .map(toMemoryRow)
       .map((m) => {
-        const r = relevance(input.query, m.content);
+        const r = relevance(query, m.content);
         const s = strength({ now, lastUsedAt: m.lastUsedAt, uses: m.uses });
         return { m, relevance: r, strength: s, score: r * s };
       })
