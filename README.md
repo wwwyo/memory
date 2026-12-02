@@ -118,18 +118,18 @@ mise install
 pnpm install
 pnpm start                       # stdio, against ~/.seahorse
 pnpm check                       # Biome lint + format check; pnpm format writes fixes
-pnpm typecheck && pnpm test && pnpm build
+pnpm typecheck && pnpm test
 ```
 
 Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md).
 
 ## Hosted (later)
 
-`src/hosted/` keeps a Cloudflare Worker adapter. It still serves the earlier SQLite design (`remember` and `recall` at `POST /mcp`, one Durable Object per owner), is not deployed, and is to be rebuilt on the Markdown memory first. `pnpm build` bundles it and `pnpm hosted:dev` runs it.
+A hosted version comes after the local one, built on the same Markdown memory. Nothing hosted exists yet.
 
 | Secret | Where | Purpose |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | Your shell for local HTTP; `.dev.vars` for `pnpm hosted:dev` | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
+| `SEAHORSE_TOKEN` | Your shell, for local HTTP | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
 
 ## License
 

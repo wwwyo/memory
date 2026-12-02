@@ -1,6 +1,6 @@
 # 0001: Local first, hosted later
 
-Status: accepted (2026-12-02). Storage and tools replaced by [0002](0002-markdown-memory.md); running locally first still holds.
+Status: accepted (2026-12-02). Storage and tools replaced by [0002](0002-markdown-memory.md), which also removed the Worker adapter; running locally first and hosting later still hold.
 
 ## Context
 

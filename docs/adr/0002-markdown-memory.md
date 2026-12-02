@@ -16,11 +16,11 @@ The owner's design for the memory keeps knowledge as plain Markdown that a perso
 - **Writing facts happens only at night.** Dreaming, a job inside seahorse and not an MCP tool, finds use and corrections in the raw log, overwrites corrected facts, adds and merges facts, updates S and D, and rewrites `USER.md` and `MEMORY.md`. Nothing records use during the day except the raw log; every tool call is written there.
 - **Strength is FSRS.** Retrievability R = (1 + 19/81 × days ÷ S)^−0.5. Used without correction is Good, corrected is Again (the file is overwritten), never used is left alone and only sinks in the ranking, "don't forget" starts at Easy. FSRS-4.5 weights; Again never raises S.
 - **Spelling variants** are not the memory's job. A client that needs a dictionary keeps it itself.
-- The earlier SQLite store and its two tools stay only under `src/hosted/`, where the Worker adapter still builds on them, until the hosted version is rebuilt on this design.
+- The earlier SQLite store, its two tools and the Cloudflare Worker adapter built on them are removed. A hosted version will be built on this design.
 
 ## Consequences
 
 - The memory is files the owner can read, grep, edit by hand and back up with Git.
 - `rg` is reimplemented in JavaScript over facts/ only: JavaScript regex syntax and a subset of options, so no external binary and no way to reach other files or run commands (`--pre`).
 - How dreaming tells use and correction apart is not decided, so the judging part (`Dreamer` in `src/dreaming/night.ts`) has no implementation yet and nothing schedules the night. `applyNight` applies a night's decisions; `seahorse log` lets a client add conversation to the raw log.
-- The hosted adapter no longer matches the local memory. Hosting later needs storage for a folder per account, Git history, and the nightly job.
+- There is no hosted code. Hosting later needs storage for a folder per account, Git history, and the nightly job.

@@ -1,4 +1,4 @@
-// Routing and auth on web Request/Response, shared by the local HTTP server and the hosted adapter.
+// Routing and auth on web Request/Response, used by the local HTTP server (src/local/http.ts).
 import { isAuthorized } from './auth.ts';
 
 /** Only /mcp, only with the right bearer token; everything past that is the caller's MCP handler. */

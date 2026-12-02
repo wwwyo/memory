@@ -5,12 +5,10 @@
   "scripts": {
     "start": "node src/local/main.ts",
     "start:http": "node src/local/main.ts http",
-    "hosted:dev": "wrangler dev",
-    "build": "wrangler deploy --dry-run --outdir dist",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check .",
-    "typecheck": "wrangler types && tsc",
+    "typecheck": "tsc",
     "test": "vitest run"
   },
   "dependencies": {
@@ -21,8 +19,7 @@
     "@biomejs/biome": "2.6.8",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
-    "vitest": "5.1.1",
-    "wrangler": "4.166.0"
+    "vitest": "5.1.1"
   },
   "engines": {
     "node": ">=22.18"

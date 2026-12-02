@@ -120,18 +120,18 @@ mise install
 pnpm install
 pnpm start                       # stdio。~/.seahorse を使う
 pnpm check                       # Biome の lint と format の確認。pnpm format で直す
-pnpm typecheck && pnpm test && pnpm build
+pnpm typecheck && pnpm test
 ```
 
 記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
 
 ## ホスティング（後で）
 
-`src/hosted/` に Cloudflare Worker の adapter を残している。中身は前の SQLite の設計のまま（`POST /mcp` の `remember` と `recall`、持ち主ごとに Durable Object 1 つ）で、デプロイしておらず、先に Markdown の記憶の上に作り直す。`pnpm build` で bundle でき、`pnpm hosted:dev` で動かせる。
+ホスティング版はローカル版の後に、同じ Markdown の記憶の上に作る。ホスティング版のコードはまだ無い。
 
 | 秘密の値 | 置き場所 | 用途 |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | ローカルの HTTP は自分のシェル。`pnpm hosted:dev` は `.dev.vars` | HTTP で MCP クライアントが送る bearer token。未設定なら HTTP では使えない。stdio では使わない。 |
+| `SEAHORSE_TOKEN` | 自分のシェル（ローカルの HTTP 用） | HTTP で MCP クライアントが送る bearer token。未設定なら HTTP では使えない。stdio では使わない。 |
 
 ## ライセンス
 
