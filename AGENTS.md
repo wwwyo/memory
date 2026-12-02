@@ -25,7 +25,7 @@ seahorse/
 │   │   ├── fsrs.ts       Strength: FSRS-4.5 retrievability, initial and review
 │   │   └── rg.ts         ripgrep's arguments and output over facts/, most-retrievable first
 │   ├── dreaming/night.ts The nightly job: applies a night's plan; the judging (Dreamer) is not built yet
-│   ├── mcp/server.ts     The MCP tools rg / read / edit
+│   ├── mcp/server.ts     The MCP tools rg / read / edit, and USER.md / MEMORY.md as resources
 │   ├── http.ts           Routing and auth on web Request/Response, used by local HTTP
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
 ├── test/                 Vitest in Node; the memory runs in a temp folder, the CLI is spawned over stdio
@@ -55,7 +55,7 @@ pnpm test
 
 ## Rules
 
-- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS, every fact points to its raw log lines, never translate. Facts are written only by the nightly job, never by an MCP tool; the MCP tools are `rg`, `read` and `edit` (SOUL.md, USER.md and MEMORY.md only), with no semantic search. A change to any of them is a product decision for the owner, not a refactor.
+- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS, every fact points to its raw log lines, never translate. Facts are written only by the nightly job, never by an MCP tool; the MCP tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search, and the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
 - **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to any particular client, other repositories, or business matters; those may point here, never the other way.
 - **No dependency on any one client.** Nothing client-specific in code, tool names or descriptions.
 - **No UI.** Clients reach memory only through MCP.

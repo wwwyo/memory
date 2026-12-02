@@ -11,7 +11,7 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、持ち主は 1 人。事実を書く夜のジョブは、その夜の決定を反映するところまで。どう決めるかはまだ作っていない。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。ツールは 3 つ、resource は 2 つ、持ち主は 1 人。事実を書く夜のジョブは、その夜の決定を反映するところまで。どう決めるかはまだ作っていない。ホスティング版は後で用意する。
 
 ## 覚え方
 
@@ -29,12 +29,10 @@
 
 | 場所 | 中身 | 書くもの |
 | --- | --- | --- |
-| `SOUL.md` | アシスタントが誰で、どう振る舞うか。常に文脈に載せる。 | 自分か AI（`edit`） |
-| `USER.md` | アシスタントが毎回知っておくべき自分のこと。4,000 字まで。常に文脈に載せる。 | 毎晩書き直す。AI も `edit` できる |
-| `AGENTS.md` | この記憶の使い方。常に文脈に載せる。 | seahorse（MCP からは直せない） |
-| `MEMORY.md` | いちばん大事なことの要約と目次。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
+| `USER.md` | AI が毎回知っておくべき自分のこと。4,000 字まで。会話の頭で読み込む MCP の resource。 | 毎晩書き直す。AI も `edit` できる |
+| `MEMORY.md` | いちばん大事なことの要約と目次。MCP の resource。探す前に読む。 | 毎晩書き直す。AI も `edit` できる |
 | `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | 夜のジョブだけ |
-| `log/<日付>.jsonl` | 生ログ。会話とツールの呼び出しを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
+| `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込みを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
 
 事実のファイル:
 
@@ -108,8 +106,15 @@ echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-cl
 | ツール | すること |
 | --- | --- |
 | `rg` | ripgrep と同じ引数（`["-i", "tomato"]`、`-l`、`-c`、`-C 2`、`-w`、`-g` など）で `facts/` を探し、ripgrep と同じ形で出す。ファイルは思い出しやすい順。 |
-| `read` | `SOUL.md`、`USER.md`、`AGENTS.md`、`MEMORY.md`、事実、生ログの行を、行番号つきで読む。 |
-| `edit` | `SOUL.md`、`USER.md`、`MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、夜に事実になる。 |
+| `read` | `USER.md`、`MEMORY.md`、事実、生ログの行を、行番号つきで読む。 |
+| `edit` | `USER.md`、`MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、夜に事実になる。 |
+
+| resource | 中身 |
+| --- | --- |
+| `seahorse:///USER.md` | `USER.md` の全文。 |
+| `seahorse:///MEMORY.md` | `MEMORY.md` の全文。 |
+
+MCP の resource を毎回の会話に読み込めるクライアントは、両方を読み込む。サーバーの instructions でも、載っていなければ `read` で読むよう AI に頼んでいる。アシスタントが誰でどう振る舞うかはクライアントが持つもので、記憶の役目ではないので、seahorse は人格のファイルを持たない。記憶の使い方は、サーバーの MCP の instructions として渡す。
 
 seahorse は特定のクライアントに依存しない。どの MCP クライアントでも使える。
 
@@ -123,7 +128,7 @@ pnpm check                       # Biome の lint と format の確認。pnpm fo
 pnpm typecheck && pnpm test
 ```
 
-記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。
 
 ## ホスティング（後で）
 

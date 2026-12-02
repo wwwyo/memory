@@ -67,17 +67,18 @@ test('rg prints ripgrep output with the most retrievable file first', () => {
   expect(memory.rg(['-C1', 'every']).output).toBe('facts/fresh.md-8----\nfacts/fresh.md:9:tomato: every morning\n');
   expect(memory.rg(['-o', '-w', 'summer']).output).toBe('facts/old.md:9:summer\n');
   expect(memory.rg(['nothing']).output).toBe('');
-  expect(() => memory.rg(['tomato', '../SOUL.md'])).toThrow('facts/ only');
+  expect(() => memory.rg(['tomato', '../USER.md'])).toThrow('facts/ only');
   expect(() => parseRgArgs(['--pre', 'sh', 'x'])).toThrow(RgUsageError);
 });
 
-test('edit changes SOUL, USER and MEMORY.md only, and USER.md stays within 4,000 characters', () => {
+test('edit changes USER and MEMORY.md only, and USER.md stays within 4,000 characters', () => {
   const { memory, dir } = memoryAt('2026-12-02');
   memory.edit('MEMORY.md', '', '- 忘れないで: 12/05 は歯医者');
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toMatch(/- 忘れないで: 12\/05 は歯医者\n$/);
   memory.edit('MEMORY.md', '12/05', '12/06');
   expect(memory.read('MEMORY.md')).toContain('12/06 は歯医者');
-  expect(() => memory.edit('AGENTS.md', '', 'x')).toThrow('only SOUL.md');
+  expect(() => memory.edit('AGENTS.md', '', 'x')).toThrow('only USER.md');
+  expect(() => memory.edit('SOUL.md', '', 'x')).toThrow('only USER.md');
   expect(() => memory.edit('MEMORY.md', 'no such words', 'x')).toThrow('not found');
   expect(() => memory.edit('USER.md', '', 'あ'.repeat(4_000))).toThrow('at most 4000');
   expect(existsSync(join(dir, '.lock'))).toBe(false);
@@ -97,7 +98,8 @@ test('read numbers lines and stays inside the memory', () => {
   const at = memory.log({ kind: 'message', speaker: 'owner', text: 'トマトに水' });
   expect(at).toBe('log/2026-12-02.jsonl#L1');
   expect(memory.read('log/2026-12-02.jsonl')).toMatch(/^1\t\{"at":.*"text":"トマトに水"\}$/);
-  expect(memory.read('SOUL.md', 1, 1)).toBe('1\t# SOUL');
+  expect(memory.read('USER.md', 1, 1)).toBe('1\t# USER');
+  expect(() => memory.read('SOUL.md')).toThrow('no such file');
   expect(() => memory.read('../etc/passwd')).toThrow('no such file');
   expect(() => memory.read('.git/config')).toThrow('no such file');
 });
