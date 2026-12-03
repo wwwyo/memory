@@ -4,7 +4,7 @@ Status: accepted (2026-12-02). Builds on [0002](0002-markdown-memory.md), and ch
 
 ## Context
 
-Dreaming needs judgment: reading a day of conversation and deciding which facts to add, which were corrected, and how `USER.md` and `MEMORY.md` change. 0002 left that judgment unbuilt and nothing started it.
+Dreaming needs judgment: reading a day of conversation and deciding which facts to add, which were corrected, and how `USER.md` and `MEMORY.md` change (one note, `MEMORY.md`, since [0006](0006-one-note-and-raw-log-search.md)). 0002 left that judgment unbuilt and nothing started it.
 
 A first version had seahorse do both: start a model itself (Claude Code headless on the owner's subscription, or a local model) and decide when to run (24 hours and 5 sessions since the last dream). The owner turned that around: only the client knows where the memory is used, so the client should call dreaming. Dreaming can be defined in seahorse; the client runs it.
 

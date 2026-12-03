@@ -62,11 +62,8 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
     'read',
     'rg',
   ]);
-  expect((await a.listResources()).resources.map((r) => r.uri)).toEqual([
-    'seahorse:///USER.md',
-    'seahorse:///MEMORY.md',
-  ]);
-  expect(a.getInstructions()).toContain('seahorse:///USER.md');
+  expect((await a.listResources()).resources.map((r) => r.uri)).toEqual(['seahorse:///MEMORY.md']);
+  expect(a.getInstructions()).toContain('seahorse:///MEMORY.md');
 
   await a.callTool({ name: 'edit', arguments: { file: 'MEMORY.md', old_string: '', new_string: '- 猫の名前はモチ' } });
   expect(firstText(await b.callTool({ name: 'read', arguments: { path: 'MEMORY.md' } }))).toContain('猫の名前はモチ');
@@ -77,7 +74,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
     readdirSync(dir)
       .filter((name) => name.endsWith('.md'))
       .sort(),
-  ).toEqual(['MEMORY.md', 'USER.md']);
+  ).toEqual(['MEMORY.md']);
 
   // Facts come from dreaming; here one is put in place by hand.
   new Memory(dir).write('facts/cat.md', FACT);
@@ -114,8 +111,8 @@ test('clients that start seahorse on a new folder at the same moment all get it,
     const dir = tempDir();
     const clients = await Promise.all([0, 1, 2, 3].map((n) => stdioClient(dir, `client-${n}`)));
     for (const client of clients) {
-      const resource = await client.readResource({ uri: 'seahorse:///USER.md' });
-      expect((resource.contents[0] as { text: string }).text).toContain('# USER');
+      const resource = await client.readResource({ uri: 'seahorse:///MEMORY.md' });
+      expect((resource.contents[0] as { text: string }).text).toContain('# MEMORY');
     }
     expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
       'seahorse: start the memory\n',

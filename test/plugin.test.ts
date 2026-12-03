@@ -133,14 +133,15 @@ test('hooks: the owner and the reply go into the raw log, from the input or the 
   ]);
 });
 
-test('hooks: a session starts with USER.md and MEMORY.md in context', () => {
+test('hooks: a session starts with MEMORY.md in context', () => {
   const dir = tempDir();
   new Memory(dir, { git: false }).edit('MEMORY.md', '', '- 猫の名前はモチ');
   const result = hook('session-start', { session_id: 's1', source: 'startup' }, { SEAHORSE_DIR: dir });
   expect(result.status).toBe(0);
   const context = JSON.parse(result.stdout).hookSpecificOutput;
   expect(context.hookEventName).toBe('SessionStart');
-  expect(context.additionalContext).toContain('### USER.md');
+  expect(context.additionalContext).toContain('### MEMORY.md');
+  expect(context.additionalContext).not.toContain('USER.md');
   expect(context.additionalContext).toContain('- 猫の名前はモチ');
 });
 

@@ -1,5 +1,5 @@
-// The only way in: an MCP server. For conversations, three tools, rg, read and edit, and USER.md and MEMORY.md
-// as resources a client can load at the start of each conversation; every call is kept in the raw log, which
+// The only way in: an MCP server. For conversations, three tools, rg, read and edit, and MEMORY.md as a
+// resource a client can load at the start of each conversation; every call is kept in the raw log, which
 // is where dreaming later finds what was used. For dreaming, the dream prompt and the dream_* tools: the client
 // decides when to dream and its own model judges each day (src/dreaming/). Facts are written only that way.
 // Every AI client connects the same way.
@@ -8,17 +8,17 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { abortDream, applyDream, beginDream, dreamStatus } from '../dreaming/dream.ts';
 import { Plan } from '../dreaming/plan.ts';
-import { EDITABLE, type Memory, MemoryError, NOTES, USER_MAX_CHARS } from '../memory/memory.ts';
+import { EDITABLE, MEMORY_MAX_CHARS, type Memory, MemoryError, NOTES } from '../memory/memory.ts';
 import { RG_HELP, RgUsageError } from '../memory/rg.ts';
 
-/** Each note's resource URI, e.g. seahorse:///USER.md. */
+/** Each note's resource URI, e.g. seahorse:///MEMORY.md. */
 export const noteUri = (name: (typeof NOTES)[number]) => `seahorse:///${name}`;
 
 export const SERVER_INSTRUCTIONS = [
   "seahorse is a long-term memory shared by every AI the owner uses, kept as Markdown files in the owner's own words.",
-  `USER.md (what to always know about the owner) and MEMORY.md (the most important points and a table of contents) are resources, ${noteUri('USER.md')} and ${noteUri('MEMORY.md')}.`,
-  'Keep both in context from the start of each conversation; if they are not there, read them with read. Read MEMORY.md before searching.',
-  'Search the facts with rg, which takes ripgrep arguments and prints ripgrep output, most-retrievable files first. Rephrase and search again as needed.',
+  `MEMORY.md (what to always know about the owner, the most important points and a table of contents) is a resource, ${noteUri('MEMORY.md')}.`,
+  'Keep it in context from the start of each conversation; if it is not there, read it with read. Read it before searching.',
+  'Search with rg, which takes ripgrep arguments and prints ripgrep output: facts (facts/, most-retrievable files first) and then the raw log of what was said (log/, newest day first). The path says which a line is: facts/<name>.md is a fact, log/<day>.jsonl is the raw log. Rephrase and search again as needed.',
   "Follow a fact's source to the raw log lines with read when the exact words matter, and tell the owner where a fact came from.",
   'Do not write facts: they are written only by dreaming, and corrections are found in the conversation and applied then.',
   'When the owner asks you to remember something, append it to MEMORY.md with edit (old_string empty); dreaming turns it into a fact.',
@@ -51,7 +51,7 @@ export const DREAM_PROMPT = [
 ].join('\n');
 
 export function buildServer(memory: Memory): McpServer {
-  const server = new McpServer({ name: 'seahorse', version: '0.4.0' }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: 'seahorse', version: '0.5.0' }, { instructions: SERVER_INSTRUCTIONS });
   server.server.oninitialized = () => {
     try {
       // Each session is logged, so a client can tell from dream_status how much the memory was used.
@@ -62,9 +62,7 @@ export function buildServer(memory: Memory): McpServer {
   };
 
   const about: Record<(typeof NOTES)[number], string> = {
-    'USER.md': `What to always know about the owner, at most ${USER_MAX_CHARS.toLocaleString('en')} characters. Rewritten when the memory dreams.`,
-    'MEMORY.md':
-      'The most important points and a table of contents. Read before searching. Rewritten when the memory dreams.',
+    'MEMORY.md': `What to always know about the owner, the most important points and a table of contents, at most ${MEMORY_MAX_CHARS.toLocaleString('en')} characters. Keep in context; read before searching. Rewritten when the memory dreams.`,
   };
   for (const name of NOTES) {
     server.registerResource(
@@ -82,8 +80,8 @@ export function buildServer(memory: Memory): McpServer {
   server.registerTool(
     'rg',
     {
-      title: 'Search facts',
-      description: `Search the facts in facts/ with ripgrep's arguments; the output is ripgrep's (path:line:text). Files that match come most-retrievable first. Read a file with read.\n${RG_HELP}`,
+      title: 'Search the memory',
+      description: `Search facts (facts/) and the raw log (log/) with ripgrep's arguments; the output is ripgrep's (path:line:text). The path says which a line is: facts/<name>.md is a fact, log/<day>.jsonl is what was said that day, its line the one a fact cites as log/<day>.jsonl#L<line>. Facts come first, most-retrievable first, then the raw log, newest day first; in the raw log only what was said is searched, not tool calls. Read a file with read.\n${RG_HELP}`,
       inputSchema: {
         args: z.array(z.string().max(2_000)).min(1).max(40).describe('ripgrep arguments, e.g. ["-i", "tomato"].'),
       },
@@ -101,7 +99,7 @@ export function buildServer(memory: Memory): McpServer {
     {
       title: 'Read a memory file',
       description:
-        'Read USER.md, MEMORY.md, a fact (facts/<name>.md) or raw log lines (log/<YYYY-MM-DD>.jsonl, the source of a fact). Lines come numbered from 1.',
+        'Read MEMORY.md, a fact (facts/<name>.md) or raw log lines (log/<YYYY-MM-DD>.jsonl, the source of a fact). Lines come numbered from 1.',
       inputSchema: {
         path: z
           .string()
@@ -124,17 +122,16 @@ export function buildServer(memory: Memory): McpServer {
   server.registerTool(
     'edit',
     {
-      title: 'Edit USER.md or MEMORY.md',
-      description:
-        'Replace old_string with new_string in USER.md (at most 4,000 characters) or MEMORY.md. old_string must appear once unless replace_all is set; an empty old_string appends new_string. Facts cannot be edited: they are written by dreaming. To remember something the owner asked you to keep, append it to MEMORY.md.',
+      title: 'Edit MEMORY.md',
+      description: `Replace old_string with new_string in MEMORY.md (at most ${MEMORY_MAX_CHARS.toLocaleString('en')} characters). old_string must appear once unless replace_all is set; an empty old_string appends new_string. Facts cannot be edited: they are written by dreaming. To remember something the owner asked you to keep, append it to MEMORY.md.`,
       inputSchema: {
-        file: z.enum(EDITABLE),
+        file: z.enum(EDITABLE).optional().describe('MEMORY.md, the only note (default).'),
         old_string: z.string().max(20_000),
         new_string: z.string().max(20_000),
         replace_all: z.boolean().optional(),
       },
     },
-    ({ file, old_string, new_string, replace_all }) =>
+    ({ file = 'MEMORY.md', old_string, new_string, replace_all }) =>
       answer(() => {
         memory.edit(file, old_string, new_string, replace_all);
         memory.log({ kind: 'tool', tool: 'edit', args: { file, old_string, new_string, replace_all }, files: [file] });
@@ -170,7 +167,7 @@ export function buildServer(memory: Memory): McpServer {
     {
       title: 'Begin dreaming a day',
       description:
-        "Hold the dream and get the oldest waiting day: a token, the day, the instructions and the day's material (the raw log with the line references to cite, USER.md, MEMORY.md and the facts). Answer with dream_apply, or give up with dream_abort. Only one dream runs at a time.",
+        "Hold the dream and get the oldest waiting day: a token, the day, the instructions and the day's material (the raw log with the line references to cite, MEMORY.md and the facts). Answer with dream_apply, or give up with dream_abort. Only one dream runs at a time.",
       inputSchema: {},
     },
     () =>

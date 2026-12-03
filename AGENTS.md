@@ -1,6 +1,6 @@
 # seahorse
 
-A long-term memory shared by every AI one person uses, served as an MCP server. The memory is a folder of Markdown files kept in Git: one fact per file, searched with `rg`, written only by dreaming, which a client runs over MCP ([docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md), [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md)). It runs first on the owner's own machine (one process, stdio or 127.0.0.1 HTTP); a hosted version comes later ([docs/adr/0001-local-first.md](docs/adr/0001-local-first.md)). It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
+A long-term memory shared by every AI one person uses, served as an MCP server. The memory is a folder of Markdown files kept in Git: one fact per file, searched with `rg` together with the raw log, written only by dreaming, which a client runs over MCP ([docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md), [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md)). It runs first on the owner's own machine (one process, stdio or 127.0.0.1 HTTP); a hosted version comes later ([docs/adr/0001-local-first.md](docs/adr/0001-local-first.md)). It is meant to be sold on its own, so it must not depend on any one client; every MCP client connects the same way. How it works and where secrets go: [README.md](README.md).
 
 ## Story
 
@@ -23,12 +23,12 @@ seahorse/
 │   │   ├── memory.ts     The memory folder and its rules (the source of truth for them): read, edit, log, Git
 │   │   ├── fact.ts       One fact per Markdown file: the head (about, date, source, S, D, last_used) and body
 │   │   ├── fsrs.ts       Strength: FSRS-4.5 retrievability, initial and review
-│   │   └── rg.ts         ripgrep's arguments and output over facts/, most-retrievable first
+│   │   └── rg.ts         ripgrep's arguments and output over facts/ (most-retrievable first) and the raw log
 │   ├── dreaming/
-│   │   ├── night.ts      A day's plan and applyNight: checks the whole plan, then writes facts, USER.md, MEMORY.md
+│   │   ├── night.ts      A day's plan and applyNight: checks the whole plan, then writes facts and MEMORY.md
 │   │   ├── plan.ts       The plan's schema, the instructions and a day's material for the client's model; source checks
 │   │   └── dream.ts      Status, begin, apply, abort: every undreamed day up to yesterday, one dream at a time (.night)
-│   ├── mcp/server.ts     The MCP tools rg / read / edit, USER.md / MEMORY.md as resources, the dream prompt and dream_* tools
+│   ├── mcp/server.ts     The MCP tools rg / read / edit, MEMORY.md as a resource, the dream prompt and dream_* tools
 │   ├── http.ts           Routing and auth on web Request/Response, used by local HTTP
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
 ├── integrations/
@@ -66,7 +66,7 @@ bun run build:plugin            # rebuild integrations/claude-code/server/ from 
 
 ## Rules
 
-- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS (a search is not a use, a read is a weak use graded Hard, a reply relying on a fact is a strong use graded Good, a correction is Again), every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
+- **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS (a search is not a use, a read is a weak use graded Hard, a reply relying on a fact is a strong use graded Good, a correction is Again), every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg` (facts and what was said in the raw log), `read` and `edit` (MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the one resource is MEMORY.md, the only note always in context. MEMORY.md holds at most 8,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
 - **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to other repositories or business matters, or to any particular client outside the parts about its `integrations/` packaging; those may point here, never the other way.
 - **No dependency on any one client.** Nothing client-specific in `src/`, tool names or descriptions. The one exception is `integrations/<client>/`: thin packaging for one client, which reaches seahorse only through its CLI and MCP and holds none of the memory's rules. After changing `src/`, run `bun run build:plugin` and commit the bundle (CI checks it).
 - **No UI.** Clients reach memory only through MCP.

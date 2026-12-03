@@ -1,5 +1,5 @@
 {
-  "description": "seahorse: load USER.md and MEMORY.md, keep the conversation in the raw log, and start dreaming in the background when it is due.",
+  "description": "seahorse: load MEMORY.md, keep the conversation in the raw log, and start dreaming in the background when it is due.",
   "hooks": {
     "SessionStart": [
       {
