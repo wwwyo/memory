@@ -1,11 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { applyNight } from '../src/dreaming/night.ts';
+import { Plan } from '../src/dreaming/plan.ts';
 import { formatFact, parseFact } from '../src/memory/fact.ts';
 import { AGAIN, EASY, GOOD, initial, retrievability, review } from '../src/memory/fsrs.ts';
-import { Memory } from '../src/memory/memory.ts';
+import { Memory, noteLength } from '../src/memory/memory.ts';
 import { parseRgArgs, RgUsageError } from '../src/memory/rg.ts';
 
 const cleanups: (() => void)[] = [];
@@ -67,19 +69,56 @@ test('rg prints ripgrep output with the most retrievable file first', () => {
   expect(memory.rg(['-C1', 'every']).output).toBe('facts/fresh.md-8----\nfacts/fresh.md:9:tomato: every morning\n');
   expect(memory.rg(['-o', '-w', 'summer']).output).toBe('facts/old.md:9:summer\n');
   expect(memory.rg(['nothing']).output).toBe('');
-  expect(() => memory.rg(['tomato', '../USER.md'])).toThrow('facts/ only');
+  expect(() => memory.rg(['tomato', '../MEMORY.md'])).toThrow('facts/ and log/ only');
   expect(() => parseRgArgs(['--pre', 'sh', 'x'])).toThrow(RgUsageError);
 });
 
-test('edit changes USER and MEMORY.md only, and USER.md stays within 4,000 characters', () => {
+test('rg also searches what was said in the raw log, after the facts, and the path says which is which', () => {
+  const { memory, clock } = memoryAt('2026-12-01');
+  memory.write('facts/fresh.md', fact('fresh.md', 'tomato: every morning', 3, '2026-12-01'));
+  memory.log({ kind: 'message', speaker: 'owner', text: 'I bought a tomato plant' });
+  clock.now = new Date('2026-12-02T12:00:00');
+  memory.log({ kind: 'session', client: 'test' });
+  memory.log({ kind: 'tool', tool: 'rg', args: ['tomato'], files: ['facts/fresh.md'] });
+  memory.log({ kind: 'message', speaker: 'owner', text: 'トマトは tomato' });
+  memory.log({ kind: 'message', speaker: 'assistant', text: 'ok' });
+
+  const found = memory.rg(['tomato']);
+  // Facts first, then the raw log newest day first; tool calls (the earlier search) are not searched.
+  expect(found.files).toEqual(['facts/fresh.md', 'log/2026-12-02.jsonl', 'log/2026-12-01.jsonl']);
+  const lines = found.output.trimEnd().split('\n');
+  expect(lines[0]).toBe('facts/fresh.md:9:tomato: every morning');
+  expect(lines[1]).toMatch(/^log\/2026-12-02\.jsonl:3:\{.*"text":"トマトは tomato"\}$/);
+  expect(lines[2]).toMatch(/^log\/2026-12-01\.jsonl:1:\{.*"text":"I bought a tomato plant"\}$/);
+  expect(lines).toHaveLength(3);
+
+  // Paths and globs choose facts or the raw log; context shows only what was said.
+  expect(memory.rg(['-l', 'tomato', 'log']).files).toEqual(['log/2026-12-02.jsonl', 'log/2026-12-01.jsonl']);
+  expect(memory.rg(['-l', 'tomato', '-g', '*.md']).files).toEqual(['facts/fresh.md']);
+  expect(memory.rg(['-c', 'tomato', 'log/2026-12-02.jsonl']).output).toBe('log/2026-12-02.jsonl:1\n');
+  const context = memory.rg(['-B1', '-A1', 'トマト', 'log/2026-12-02.jsonl']).output.trimEnd().split('\n');
+  expect(context.map((line) => line.slice(0, 'log/2026-12-02.jsonl:3:'.length))).toEqual([
+    'log/2026-12-02.jsonl:3:',
+    'log/2026-12-02.jsonl-4-',
+  ]);
+  expect(() => memory.rg(['tomato', 'log/2026-12-02.json'])).toThrow('facts/ and log/ only');
+});
+
+test('edit changes MEMORY.md only, and MEMORY.md stays within 8,000 characters', () => {
   const { memory, dir } = memoryAt('2026-12-02');
   memory.edit('MEMORY.md', '', '- 忘れないで: 12/05 は歯医者');
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toMatch(/- 忘れないで: 12\/05 は歯医者\n$/);
   memory.edit('MEMORY.md', '12/05', '12/06');
   expect(memory.read('MEMORY.md')).toContain('12/06 は歯医者');
-  expect(() => memory.edit('NOTES.md', '', 'x')).toThrow('only USER.md');
+  expect(() => memory.edit('NOTES.md', '', 'x')).toThrow('only MEMORY.md');
+  expect(() => memory.edit('USER.md', '', 'x')).toThrow('only MEMORY.md');
   expect(() => memory.edit('MEMORY.md', 'no such words', 'x')).toThrow('not found');
-  expect(() => memory.edit('USER.md', '', 'あ'.repeat(4_000))).toThrow('at most 4000');
+  expect(() => memory.edit('MEMORY.md', '', 'あ'.repeat(8_000))).toThrow('at most 8000');
+  // A note already too long can still be shortened.
+  memory.write('MEMORY.md', `# MEMORY\n\n- old\n${'あ'.repeat(9_000)}\n`);
+  expect(() => memory.edit('MEMORY.md', '', '- new')).toThrow('at most 8000');
+  memory.edit('MEMORY.md', '- old\n', '');
+  expect(memory.note('MEMORY.md')).not.toContain('- old');
   expect(existsSync(join(dir, '.lock'))).toBe(false);
 });
 
@@ -97,7 +136,8 @@ test('read numbers lines and stays inside the memory', () => {
   const at = memory.log({ kind: 'message', speaker: 'owner', text: 'トマトに水' });
   expect(at).toBe('log/2026-12-02.jsonl#L1');
   expect(memory.read('log/2026-12-02.jsonl')).toMatch(/^1\t\{"at":.*"text":"トマトに水"\}$/);
-  expect(memory.read('USER.md', 1, 1)).toBe('1\t# USER');
+  expect(memory.read('MEMORY.md', 1, 1)).toBe('1\t# MEMORY');
+  expect(() => memory.read('USER.md')).toThrow('no such file');
   expect(() => memory.read('NOTES.md')).toThrow('no such file');
   expect(() => memory.read('../etc/passwd')).toThrow('no such file');
   expect(() => memory.read('.git/config')).toThrow('no such file');
@@ -133,7 +173,7 @@ test('a bad plan changes nothing', () => {
   const { memory } = memoryAt('2026-12-02');
   memory.write('facts/cat.md', fact('cat.md', '猫の名前はモチ', 4, '2026-11-28'));
   expect(() => applyNight(memory, { used: ['cat.md', 'missing.md'] })).toThrow('no such fact');
-  expect(() => applyNight(memory, { user: 'あ'.repeat(4_001) })).toThrow('at most 4000');
+  expect(() => applyNight(memory, { memory: 'あ'.repeat(8_001) })).toThrow('at most 8000');
   const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
   expect(() =>
     applyNight(memory, {
@@ -154,4 +194,69 @@ test('a bad plan changes nothing', () => {
   ).toThrow('twice');
   expect(memory.facts().map((f) => f.name)).toEqual(['cat.md']);
   expect(memory.facts()[0]).toMatchObject({ s: 4, lastUsed: '2026-11-28' });
+});
+
+test('a folder from an earlier version has its USER.md moved into MEMORY.md, once, with Git keeping the old file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  new Memory(dir, { git: true }).edit('MEMORY.md', '', '- 歯医者は 12/05');
+  writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', 'USER.md'], { cwd: dir });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'old USER.md'], { cwd: dir });
+
+  const memory = new Memory(dir, { git: true });
+  expect(existsSync(join(dir, 'USER.md'))).toBe(false);
+  expect(memory.note('MEMORY.md')).toMatch(
+    /- 歯医者は 12\/05\n\n## About the owner \(from USER.md\)\n\nSister: Aya.\n$/,
+  );
+  expect(execFileSync('git', ['show', 'HEAD~1:USER.md'], { cwd: dir, encoding: 'utf8' })).toBe(
+    '# USER\n\nSister: Aya.\n',
+  );
+  expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
+    'seahorse: move USER.md into MEMORY.md\n',
+  );
+  const after = memory.note('MEMORY.md');
+  new Memory(dir, { git: true });
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe(after);
+});
+
+test('a USER.md never written to goes without adding anything to MEMORY.md', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const starter = new Memory(dir, { git: false }).note('MEMORY.md');
+  writeFileSync(
+    join(dir, 'USER.md'),
+    '# USER\n\nWhat an AI should always know about the owner. Rewritten when the memory dreams.\n',
+  );
+  new Memory(dir, { git: false });
+  expect(existsSync(join(dir, 'USER.md'))).toBe(false);
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe(starter);
+});
+
+test('moving USER.md keeps a file Git never had, and a second run after a stop half way adds nothing twice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  new Memory(dir, { git: true });
+  writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
+  const memory = new Memory(dir, { git: true });
+  expect(execFileSync('git', ['show', 'HEAD~1:USER.md'], { cwd: dir, encoding: 'utf8' })).toBe(
+    '# USER\n\nSister: Aya.\n',
+  );
+
+  // As if a start had written MEMORY.md and then stopped before removing USER.md.
+  const moved = memory.note('MEMORY.md');
+  writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
+  new Memory(dir, { git: true });
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe(moved);
+  expect(existsSync(join(dir, 'USER.md'))).toBe(false);
+});
+
+test('a plan and an edit count the limit the same way, without the final line break', () => {
+  const { memory } = memoryAt('2026-12-02');
+  expect(Plan.safeParse({ memory: 'あ'.repeat(8_000) }).success).toBe(true);
+  expect(Plan.safeParse({ memory: `${'あ'.repeat(8_000)}\n` }).success).toBe(true);
+  expect(Plan.safeParse({ memory: 'あ'.repeat(8_001) }).success).toBe(false);
+  expect(Plan.safeParse({ user: 'x' }).success).toBe(false);
+  applyNight(memory, { memory: 'あ'.repeat(8_000) });
+  expect(noteLength(memory.note('MEMORY.md'))).toBe(8_000);
 });

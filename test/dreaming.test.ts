@@ -82,7 +82,7 @@ test('dream: each past day once, oldest first, judged by the client; today waits
       },
     ],
     add: [{ text: "The owner's sister is Aya.", about: ['Aya'], source: ['log/2026-12-02.jsonl#L2'], keep: true }],
-    user: '# USER\n\nSister: Aya.',
+    memory: '# MEMORY\n\nSister: Aya.',
   });
 
   const tomatoes = parseFact('2026-12-01-001.md', readFileSync(join(dir, 'facts/2026-12-01-001.md'), 'utf8'));
@@ -92,7 +92,7 @@ test('dream: each past day once, oldest first, judged by the client; today waits
     text: 'The owner waters the tomatoes in the evening.',
     source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1'],
   });
-  expect(readFileSync(join(dir, 'USER.md'), 'utf8')).toBe('# USER\n\nSister: Aya.\n');
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe('# MEMORY\n\nSister: Aya.\n');
   expect(dreamStatus(memory)).toMatchObject({ dreamed_through: '2026-12-02', days_waiting: [], running: false });
   expect(() => beginDream(memory)).toThrow('nothing to dream');
 });
@@ -256,12 +256,12 @@ test('dream: a plan that fails while writing puts back what it wrote, and the sa
   const { token } = beginDream(memory);
   const plan = {
     add: [{ text: "The owner's sister is Aya.", source: ['log/2026-12-02.jsonl#L1'] }],
-    user: '# USER\n\nSister: Aya.',
+    memory: '# MEMORY\n\nSister: Aya.',
   };
   const write = memory.write.bind(memory);
   let failures = 1;
   memory.write = (relative: string, content: string) => {
-    if (relative === 'USER.md' && failures-- > 0) throw new Error('disk full');
+    if (relative === 'MEMORY.md' && failures-- > 0) throw new Error('disk full');
     write(relative, content);
   };
   expect(() => applyDream(memory, token, plan)).toThrow('disk full');
@@ -271,5 +271,5 @@ test('dream: a plan that fails while writing puts back what it wrote, and the sa
 
   expect(applyDream(memory, token, plan).added).toEqual(['2026-12-02-001.md']);
   expect(readdirSync(join(dir, 'facts'))).toEqual(['2026-12-02-001.md']);
-  expect(readFileSync(join(dir, 'USER.md'), 'utf8')).toBe('# USER\n\nSister: Aya.\n');
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe('# MEMORY\n\nSister: Aya.\n');
 });

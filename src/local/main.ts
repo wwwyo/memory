@@ -21,7 +21,7 @@ const USAGE = `Usage:
                                               "client" and "conversation"
   seahorse status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
                                               the last dream, sessions since, days waiting, a dream running
-  seahorse notes [--dir <path>]               print USER.md and MEMORY.md (JSON), for a client to keep in
+  seahorse notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
 
 The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
@@ -77,7 +77,7 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (mode === 'notes') {
-    console.log(JSON.stringify({ 'USER.md': memory.note('USER.md'), 'MEMORY.md': memory.note('MEMORY.md') }, null, 2));
+    console.log(JSON.stringify({ 'MEMORY.md': memory.note('MEMORY.md') }, null, 2));
     return;
   }
   const shutdown = () => process.exit(0);

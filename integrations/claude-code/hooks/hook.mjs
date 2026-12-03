@@ -1,7 +1,7 @@
 // seahorse's hooks for Claude Code. Plain Node, no dependencies; everything seahorse does goes through its own
 // CLI (../server/seahorse.mjs), so the memory's rules stay in seahorse.
 //
-//   session-start  adds USER.md and MEMORY.md to the session's context, and starts dreaming in the background
+//   session-start  adds MEMORY.md to the session's context, and starts dreaming in the background
 //                  when it is due
 //   prompt         appends what the owner said to the raw log
 //   stop           appends the reply to the raw log, so dreaming can tell which facts a reply relied on

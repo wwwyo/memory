@@ -2,7 +2,7 @@
 //
 // For each day it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
 // corrected facts, (3) adds new facts and merges events, (4) updates every graded fact's S and D, and
-// (5) rewrites USER.md and MEMORY.md. Nothing is deleted.
+// (5) rewrites MEMORY.md. Nothing is deleted.
 //
 // How a use counts. A fact that only came up in a search (rg) is not a use. A fact an AI read is a weak use,
 // graded Hard, found in the raw log without judgment. A fact the day's replies actually relied on is a strong
@@ -14,7 +14,7 @@
 
 import { daysBetween, FACT_NAME, type Fact, formatFact } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
-import { type Memory, MemoryError, USER_MAX_CHARS } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
 
 /** What one night decided. File names are names inside facts/. */
 export interface NightPlan {
@@ -24,9 +24,7 @@ export interface NightPlan {
   overwrite?: { name: string; text: string; about?: string[]; source?: string[] }[];
   /** New facts. One the owner asked to keep ("don't forget") starts at Easy, the rest at Good. */
   add?: { name?: string; text: string; about?: string[]; source: string[]; keep?: boolean }[];
-  /** The new USER.md, at most 4,000 characters. */
-  user?: string;
-  /** The new MEMORY.md. */
+  /** The new MEMORY.md, at most 8,000 characters. */
   memory?: string;
 }
 
@@ -64,8 +62,8 @@ function applyLocked(
     if (!fact) throw new MemoryError(`no such fact: ${name}`);
     return fact;
   };
-  if (plan.user !== undefined && [...plan.user].length > USER_MAX_CHARS) {
-    throw new MemoryError(`USER.md holds at most ${USER_MAX_CHARS} characters`);
+  if (plan.memory !== undefined && noteLength(plan.memory) > MEMORY_MAX_CHARS) {
+    throw new MemoryError(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
   }
   // Check the whole plan before writing anything, so a bad plan leaves the memory as it was.
   for (const name of [...(plan.used ?? []), ...(plan.overwrite ?? []).map((o) => o.name)]) find(name);
@@ -144,7 +142,6 @@ function applyLocked(
     known.set(name, fact);
     added.push(name);
   }
-  if (plan.user !== undefined) writes.push(['USER.md', withNewline(plan.user)]);
   if (plan.memory !== undefined) writes.push(['MEMORY.md', withNewline(plan.memory)]);
   writes.push(...Object.entries(files));
   memory.writeAll(writes);

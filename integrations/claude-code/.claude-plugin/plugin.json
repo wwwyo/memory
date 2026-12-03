@@ -1,7 +1,7 @@
 {
   "name": "seahorse",
-  "version": "0.4.0",
-  "description": "seahorse, a long-term memory shared by every AI you use, in Claude Code: the MCP server, hooks that keep the conversation in the raw log and load USER.md and MEMORY.md, background dreaming, and a dream skill.",
+  "version": "0.5.0",
+  "description": "seahorse, a long-term memory shared by every AI you use, in Claude Code: the MCP server, hooks that keep the conversation in the raw log and load MEMORY.md, background dreaming, and a dream skill.",
   "author": { "name": "wwwyo" },
   "repository": "https://github.com/wwwyo/seahorse",
   "license": "MIT"

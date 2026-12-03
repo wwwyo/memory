@@ -1,7 +1,8 @@
 // The search tool takes ripgrep's arguments and prints ripgrep's output (as rg prints to a pipe:
-// path:line:text, context lines as path-line-text, groups apart with --). It searches facts/ only and
-// lists the files that match most-retrievable first. Plain rg sets no file order without --sort, so the
-// output keeps its shape. It is a reimplementation in JavaScript, not the rg binary: the regex flavour is
+// path:line:text, context lines as path-line-text, groups apart with --). It searches facts/ and the raw
+// log (log/), and the path says which a line is from: facts/<name>.md is a fact, log/<day>.jsonl#L<n> what
+// was said that day. Facts come first, most-retrievable first, then the raw log, newest day first. Plain rg
+// sets no file order without --sort, so the output keeps its shape. It is a reimplementation in JavaScript, not the rg binary: the regex flavour is
 // JavaScript's (with the u flag), and only the options below are accepted.
 
 export const RG_HELP = `Supported options (same meaning as ripgrep):
@@ -14,8 +15,8 @@ export const RG_HELP = `Supported options (same meaning as ripgrep):
   -n, --line-number (default)  -N, --no-line-number
   -A, --after-context NUM      -B, --before-context NUM         -C, --context NUM
   -m, --max-count NUM          matches per file
-  -g, --glob GLOB              file names to include, !GLOB to exclude
-  [PATH ...]                   facts/ or files in it (default: all of facts/)`;
+  -g, --glob GLOB              file names to include, !GLOB to exclude ("*.md" facts, "*.jsonl" raw log)
+  [PATH ...]                   facts/, log/ or files in them (default: both)`;
 
 export interface RgOptions {
   patterns: string[];
@@ -38,6 +39,8 @@ export interface RgFile {
   /** The path printed and read back with the read tool, e.g. "facts/tomatoes.md". */
   path: string;
   text: string;
+  /** Which lines are searched and shown (default all). Line numbers stay the file's own. */
+  searched?: (line: string) => boolean;
 }
 
 export class RgUsageError extends Error {}
@@ -190,8 +193,10 @@ export function rg(files: readonly RgFile[], o: RgOptions): RgResult {
     if (!globsAllow(o.globs, base)) continue;
     const lines = file.text.split('\n');
     if (lines.at(-1) === '') lines.pop();
+    const searched = lines.map((line) => file.searched?.(line) ?? true);
     const hits: number[] = [];
     for (let i = 0; i < lines.length && hits.length < o.maxCount; i++) {
+      if (!searched[i]) continue;
       regex.lastIndex = 0;
       if (regex.test(lines[i] as string) !== o.invert) hits.push(i);
     }
@@ -218,21 +223,28 @@ export function rg(files: readonly RgFile[], o: RgOptions): RgResult {
       for (const i of hits) out.push(`${prefix(i, ':')}${lines[i]}`);
       continue;
     }
-    // Context: merge overlapping windows; separate groups (and files) with --.
+    // Context: merge overlapping windows; separate groups (and files) with --. Context counts searched lines
+    // only, so lines left out of the search stay out of the output too.
+    const shown = lines.flatMap((_, i) => (searched[i] ? [i] : []));
+    const place = new Map(shown.map((line, k) => [line, k]));
     const hitSet = new Set(hits);
     let last = -2;
     for (const i of hits) {
-      const from = Math.max(0, i - o.before, last + 1);
-      const to = Math.min(lines.length - 1, i + o.after);
+      const at = place.get(i) as number;
+      const from = Math.max(0, at - o.before, last + 1);
+      const to = Math.min(shown.length - 1, at + o.after);
       if (out.length > 0 && from > last + 1) out.push('--');
-      for (let j = from; j <= to; j++) out.push(`${prefix(j, hitSet.has(j) ? ':' : '-')}${lines[j]}`);
+      for (let k = from; k <= to; k++) {
+        const j = shown[k] as number;
+        out.push(`${prefix(j, hitSet.has(j) ? ':' : '-')}${lines[j]}`);
+      }
       last = Math.max(last, to);
     }
   }
   return { output: out.length ? `${out.join('\n')}\n` : '', files: matched };
 }
 
-function globsAllow(globs: readonly string[], name: string): boolean {
+export function globsAllow(globs: readonly string[], name: string): boolean {
   const include = globs.filter((g) => !g.startsWith('!'));
   const exclude = globs.filter((g) => g.startsWith('!')).map((g) => g.slice(1));
   if (exclude.some((g) => globToRegex(g).test(name))) return false;

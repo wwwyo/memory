@@ -1,6 +1,6 @@
 # 0003: USER.md and MEMORY.md as resources, no persona in the memory
 
-Status: accepted (2026-12-02). Changes the always-in-context files of [0002](0002-markdown-memory.md).
+Status: accepted (2026-12-02). Changes the always-in-context files of [0002](0002-markdown-memory.md). `USER.md` is folded into `MEMORY.md` by [0006](0006-one-note-and-raw-log-search.md).
 
 ## Context
 

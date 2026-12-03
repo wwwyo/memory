@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { type Memory, MemoryError, USER_MAX_CHARS } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
 import type { NightPlan } from './night.ts';
 
 /** How much of the memory's facts go into one day's material, at most (characters). */
@@ -30,8 +30,10 @@ export const Plan = z.strictObject({
       }),
     )
     .optional(),
-  user: z.string().max(USER_MAX_CHARS).optional(),
-  memory: z.string().optional(),
+  memory: z
+    .string()
+    .refine((text) => noteLength(text) <= MEMORY_MAX_CHARS, `MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`)
+    .optional(),
 });
 
 export const INSTRUCTIONS = `You are dreaming for a long-term memory that one person (the owner) shares with every AI they use.
@@ -39,15 +41,13 @@ During the day only a raw log grows: what was said, and which memory files the A
 
 The memory:
 - facts: one fact per file, each with a name, "about" tags (the people and projects it is about) and its text.
-- USER.md: what every AI should always know about the owner, at most ${USER_MAX_CHARS} characters.
-- MEMORY.md: the most important points, and a table of contents of what the memory holds.
+- MEMORY.md: the one note every AI has in context from the start of each conversation, at most ${MEMORY_MAX_CHARS} characters: what to always know about the owner, the most important points, and a table of contents of what the memory holds. Keep it short; details belong in facts, which are searched.
 
 Your answer:
 - "used": names of existing facts that a reply in the day's conversation actually relied on, and that were not corrected. A fact that only came up in a search, or was read but not relied on, is not "used" (seahorse counts reads on its own).
 - "overwrite": existing facts the owner corrected, or that the day adds to: { name, text, about?, source? }. The new text replaces the old in full.
 - "add": new facts worth keeping beyond today: { text, about?, source, keep? }. One fact per item. Set keep to true when the owner asked for it to be remembered.
-- "user": the whole new USER.md, only if it should change.
-- "memory": the whole new MEMORY.md, only if it should change.
+- "memory": the whole new MEMORY.md, only if it should change. Fold in what was appended to it during the day (things the owner asked to keep become facts too), and keep it within the limit.
 
 Rules:
 - Every "source" is a list of log lines this came from, written exactly as given, e.g. "log/2026-12-02.jsonl#L14".
@@ -93,7 +93,6 @@ export function material(memory: Memory, day: string): string {
   const omitted = facts.length - shown.length;
   return [
     `# Day: ${day}`,
-    `## USER.md\n${memory.note('USER.md')}`,
     `## MEMORY.md\n${memory.note('MEMORY.md')}`,
     `## Facts (${facts.length}${omitted ? `, ${omitted} least retrievable not shown` : ''})\n${shown.join('\n\n') || '(none yet)'}`,
     `## Raw log of ${day}\n${log}`,

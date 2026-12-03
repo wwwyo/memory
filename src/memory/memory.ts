@@ -1,7 +1,7 @@
 // The memory is a folder of plain files, kept in Git:
 //
-//   USER.md     what an AI should always know about the owner  a resource to load at the start, editable, at most 4,000 characters
-//   MEMORY.md   the most important points and a table of contents; a resource; read before searching; editable
+//   MEMORY.md   what an AI should always know about the owner, the most important points and a table of contents;
+//               the one note always in context: a resource to load at the start, editable, at most 8,000 characters
 //   facts/      one fact per Markdown file, flat (fact.ts)     written only by dreaming
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
 //
@@ -29,22 +29,30 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact } from './fact.ts';
-import { parseRgArgs, type RgResult, rg } from './rg.ts';
+import { globsAllow, parseRgArgs, type RgResult, rg } from './rg.ts';
 
-/** The two notes at the top of the folder: offered as MCP resources and editable. */
-export const NOTES = ['USER.md', 'MEMORY.md'] as const;
+/** The note at the top of the folder, always in context: offered as an MCP resource and editable. */
+export const NOTES = ['MEMORY.md'] as const;
 export const EDITABLE = NOTES;
 export type Editable = (typeof EDITABLE)[number];
-export const USER_MAX_CHARS = 4_000;
+/** How long MEMORY.md may be. It is in context in every conversation, so the memory keeps it short. */
+export const MEMORY_MAX_CHARS = 8_000;
+/** A note's length as its limit counts it: characters, not counting the final line break. */
+export const noteLength = (text: string): number => [...text.replace(/\r?\n$/, '')].length;
 const READ_LIMIT = 2_000;
+/** A raw log file's path inside the folder. */
+export const LOG_FILE = /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 /** How long to wait for another process's write, and when a left-over lock counts as stale. */
 const LOCK_WAIT_MS = 10_000;
 const LOCK_STALE_MS = 30_000;
 
 const STARTERS: Record<(typeof NOTES)[number], string> = {
-  'USER.md': '# USER\n\nWhat an AI should always know about the owner. Rewritten when the memory dreams.\n',
-  'MEMORY.md': '# MEMORY\n\nThe most important points, and what is in this memory.\n',
+  'MEMORY.md':
+    '# MEMORY\n\nWhat an AI should always know about the owner, the most important points, and what is in this memory.\n',
 };
+/** Earlier versions kept a second note, USER.md, with what an AI should always know about the owner. */
+const OLD_USER = 'USER.md';
+const OLD_USER_STARTER = '# USER\n\nWhat an AI should always know about the owner. Rewritten when the memory dreams.\n';
 
 export class MemoryError extends Error {}
 
@@ -97,6 +105,28 @@ export class Memory {
         this.commit('seahorse: start the memory');
       });
     }
+    if (existsSync(join(dir, OLD_USER))) this.locked(() => this.moveOldUser());
+  }
+
+  /**
+   * A folder from an earlier version still has USER.md. Its words move into MEMORY.md, the one note now, under
+   * their own heading. USER.md is first recorded in Git as it is, then removed, so the history keeps it. Nothing is
+   * lost: a USER.md still as it started holds nothing of the owner's. Safe to run again after a stop half way: words
+   * already moved are not added twice.
+   */
+  private moveOldUser(): void {
+    const path = join(this.dir, OLD_USER);
+    if (!existsSync(path)) return; // another process moved it first
+    this.commit('seahorse: keep USER.md before moving it', [OLD_USER]);
+    const user = readFileSync(path, 'utf8');
+    if (user !== OLD_USER_STARTER && user.trim() !== '') {
+      const section = `## About the owner (from USER.md)\n\n${user.replace(/^# USER[ \t]*\r?\n/, '').trim()}\n`;
+      const before = readFileSync(join(this.dir, 'MEMORY.md'), 'utf8');
+      if (!before.includes(section)) this.write('MEMORY.md', `${before.trimEnd()}\n\n${section}`);
+    }
+    rmSync(path);
+    // Everything, not just the two paths: a USER.md that Git never had would make naming it fail.
+    this.commit('seahorse: move USER.md into MEMORY.md');
   }
 
   today(): string {
@@ -114,30 +144,56 @@ export class Memory {
       .map(({ fact }) => fact);
   }
 
-  /** Search facts with ripgrep's arguments. Throws RgUsageError on arguments it does not take. */
+  /** The raw log's days, newest first. */
+  logDays(): string[] {
+    return readdirSync(join(this.dir, 'log'))
+      .filter((name) => LOG_FILE.test(`log/${name}`))
+      .map((name) => name.slice(0, -'.jsonl'.length))
+      .sort()
+      .reverse();
+  }
+
+  /**
+   * Search facts and the raw log with ripgrep's arguments: facts most retrievable first, then the raw log, newest
+   * day first. In the raw log only what was said is searched (message lines); tool calls and sessions are not, so
+   * a search never finds earlier searches. Throws RgUsageError on arguments it does not take.
+   */
   rg(args: readonly string[]): RgResult {
     const options = parseRgArgs(args);
     const wanted = options.paths.map((p) => p.replace(/^\.\//, '').replace(/\/+$/, ''));
     for (const path of wanted) {
-      if (!(path === 'facts' || path === '.' || /^facts\/[^/]+$/.test(path))) {
-        throw new MemoryError(`rg searches facts/ only: ${path}`);
+      const fact = /^facts\/[^/]+$/.test(path);
+      if (!(path === 'facts' || path === 'log' || path === '.' || fact || LOG_FILE.test(path))) {
+        throw new MemoryError(`rg searches facts/ and log/ only: ${path}`);
       }
     }
-    const all = wanted.length === 0 || wanted.includes('facts') || wanted.includes('.');
-    const files = this.facts()
-      .map((fact) => ({ path: `facts/${fact.name}`, name: fact.name }))
-      .filter((f) => all || wanted.includes(f.path))
-      .map((f) => ({ path: f.path, text: readFileSync(join(this.dir, f.path), 'utf8') }));
-    return rg(files, options);
+    const every = wanted.length === 0 || wanted.includes('.');
+    const allFacts = every || wanted.includes('facts');
+    const allLog = every || wanted.includes('log');
+    // Files a path or a glob leaves out are not read at all.
+    const chosen = (all: boolean, path: string) =>
+      (all || wanted.includes(path)) && globsAllow(options.globs, path.slice(path.lastIndexOf('/') + 1));
+    const facts = this.facts()
+      .map((fact) => `facts/${fact.name}`)
+      .filter((path) => chosen(allFacts, path))
+      .map((path) => ({ path, text: readFileSync(join(this.dir, path), 'utf8') }));
+    const log = this.logDays()
+      .map((day) => `log/${day}.jsonl`)
+      .filter((path) => chosen(allLog, path))
+      .map((path) => {
+        const text = readFileSync(join(this.dir, path), 'utf8');
+        return { path, text, searched: (line: string) => isMessage(line) };
+      });
+    return rg([...facts, ...log], options);
   }
 
-  /** Lines of USER.md or MEMORY.md, a fact, or a raw log file, numbered from 1. */
+  /** Lines of MEMORY.md, a fact, or a raw log file, numbered from 1. */
   read(path: string, offset = 1, limit = READ_LIMIT): string {
     const clean = path.replace(/^\.\//, '');
     const allowed =
       (NOTES as readonly string[]).includes(clean) ||
       (/^facts\/[^/]+$/.test(clean) && FACT_NAME.test(clean.slice(6))) ||
-      /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/.test(clean);
+      LOG_FILE.test(clean);
     const full = join(this.dir, clean);
     if (!allowed || !existsSync(full) || !statSync(full).isFile()) {
       throw new MemoryError(`no such file in memory: ${path}`);
@@ -151,12 +207,12 @@ export class Memory {
       .join('\n');
   }
 
-  /** USER.md or MEMORY.md, whole, as an MCP resource gives it. */
+  /** MEMORY.md, whole, as its MCP resource gives it. */
   note(name: Editable): string {
     return readFileSync(join(this.dir, name), 'utf8');
   }
 
-  /** Replace oldString with newString in USER.md or MEMORY.md. An empty oldString appends. */
+  /** Replace oldString with newString in MEMORY.md. An empty oldString appends. */
   edit(file: string, oldString: string, newString: string, replaceAll = false): void {
     if (!(EDITABLE as readonly string[]).includes(file)) {
       throw new MemoryError(`only ${EDITABLE.join(', ')} can be edited; facts are written by dreaming`);
@@ -179,8 +235,12 @@ export class Memory {
       }
       after = replaceAll ? before.split(oldString).join(newString) : before.replace(oldString, () => newString);
     }
-    if (file === 'USER.md' && [...after].length > USER_MAX_CHARS) {
-      throw new MemoryError(`USER.md would be ${[...after].length} characters; it holds at most ${USER_MAX_CHARS}`);
+    // An edit that shortens is always taken, so a note left too long (moved from an earlier version) can be cut.
+    const length = noteLength(after);
+    if (length > MEMORY_MAX_CHARS && length > noteLength(before)) {
+      throw new MemoryError(
+        `${file} would be ${length} characters; it holds at most ${MEMORY_MAX_CHARS}. Shorten it in the same edit, or leave the detail to dreaming.`,
+      );
     }
     this.write(file, after);
     this.commit(`seahorse: edit ${file}`, [file]);
@@ -285,6 +345,15 @@ export class Memory {
 }
 
 const SLEEP = new Int32Array(new SharedArrayBuffer(4));
+
+/** Whether a raw log line is something said (a message), not a tool call or a session. */
+function isMessage(line: string): boolean {
+  try {
+    return (JSON.parse(line) as { kind?: unknown }).kind === 'message';
+  } catch {
+    return false;
+  }
+}
 
 function statMtime(path: string): number {
   try {
