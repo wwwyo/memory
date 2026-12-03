@@ -5,4 +5,4 @@ minimumReleaseAge = 604800
 # cross-spawn 7.0.6 (through the MCP SDK) has a critical advisory; the fixed 7.1.2 is younger than the
 # cooldown. The owner chose to take it now. Remove this and the override in package.json once 7.1.2 is
 # older than 7 days.
-minimumReleaseAgeExcludes = ["cross-spawn"]
+minimumReleaseAgeExcludes = ["cross-spawn@7.1.2"]
