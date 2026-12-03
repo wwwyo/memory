@@ -49,12 +49,12 @@ The owner waters the tomatoes every morning.
 
 ## Run it on your machine
 
-You need Node 22.18 or later (the repository pins Node 26 with mise) and Git. Nothing is built; Node runs the TypeScript directly.
+You need Node 22.18 or later, Bun to install the packages (the repository pins Node 26 and Bun with mise) and Git. Nothing is built; Node runs the TypeScript directly.
 
 ```bash
 git clone https://github.com/wwwyo/seahorse.git
 cd seahorse
-pnpm install
+bun install
 ```
 
 ### Mount it over stdio (recommended)
@@ -97,7 +97,7 @@ For a client that takes a URL instead of a command:
 
 ```bash
 export SEAHORSE_TOKEN=...          # you choose it, e.g. openssl rand -base64 32
-pnpm start:http                    # http://127.0.0.1:8791/mcp (--port to change)
+bun run start:http                # http://127.0.0.1:8791/mcp (--port to change)
 ```
 
 ```json
@@ -156,11 +156,11 @@ seahorse does not depend on any one client; any MCP client works.
 
 ```bash
 mise install
-pnpm install
-pnpm start                       # stdio, against ~/.seahorse
-pnpm check                       # Biome lint + format check; pnpm format writes fixes
-pnpm typecheck && pnpm test
-pnpm build:plugin                # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
+bun install
+bun run start                   # stdio, against ~/.seahorse
+bun run check                   # Biome lint + format check; bun run format writes fixes
+bun run typecheck && bun run test
+bun run build:plugin            # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
 ```
 
 Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md). How a use is counted, and the Claude Code plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](docs/adr/0005-uses-and-the-claude-code-plugin.md).

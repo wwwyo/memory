@@ -51,12 +51,12 @@ The owner waters the tomatoes every morning.
 
 ## 自分のマシンで動かす
 
-Node 22.18 以上（repository は mise で Node 26 に固定）と Git が要る。ビルドは無く、Node が TypeScript をそのまま動かす。
+Node 22.18 以上、パッケージを入れる Bun（repository は mise で Node 26 と Bun を固定）と Git が要る。ビルドは無く、Node が TypeScript をそのまま動かす。
 
 ```bash
 git clone https://github.com/wwwyo/seahorse.git
 cd seahorse
-pnpm install
+bun install
 ```
 
 ### stdio でつなぐ（おすすめ）
@@ -99,7 +99,7 @@ MCP サーバー（1 ファイルに bundle したもの）、hook、skill が�
 
 ```bash
 export SEAHORSE_TOKEN=...          # 自分で決める。例: openssl rand -base64 32
-pnpm start:http                    # http://127.0.0.1:8791/mcp（--port で変更）
+bun run start:http                # http://127.0.0.1:8791/mcp（--port で変更）
 ```
 
 ```json
@@ -158,11 +158,11 @@ seahorse は特定のクライアントに依存しない。どの MCP クライ
 
 ```bash
 mise install
-pnpm install
-pnpm start                       # stdio。~/.seahorse を使う
-pnpm check                       # Biome の lint と format の確認。pnpm format で直す
-pnpm typecheck && pnpm test
-pnpm build:plugin                # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
+bun install
+bun run start                   # stdio。~/.seahorse を使う
+bun run check                   # Biome の lint と format の確認。bun run format で直す
+bun run typecheck && bun run test
+bun run build:plugin            # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
 ```
 
 記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。「使った」の数え方と Claude Code の plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](adr/0005-uses-and-the-claude-code-plugin.md)。

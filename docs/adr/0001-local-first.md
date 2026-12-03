@@ -17,6 +17,6 @@ The memory itself never depended on Cloudflare. `src/memory/` speaks plain SQLit
 
 ## Consequences
 
-- Anyone can run seahorse with `pnpm install` and one command; no account, domain or secret is needed for stdio.
+- Anyone can run seahorse with `bun install` and one command; no account, domain or secret is needed for stdio.
 - Hosting later needs: accounts and one vault per account, a way to move a local file into a hosted vault (and back), and a decision on how the hosted service relates to this repository.
 - The memory database is a plain file the owner owns and backs up.
