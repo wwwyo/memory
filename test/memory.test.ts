@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { applyNight } from '../src/dreaming/night.ts';
+import { Plan } from '../src/dreaming/plan.ts';
 import { formatFact, parseFact } from '../src/memory/fact.ts';
 import { AGAIN, EASY, GOOD, initial, retrievability, review } from '../src/memory/fsrs.ts';
-import { Memory } from '../src/memory/memory.ts';
+import { Memory, noteLength } from '../src/memory/memory.ts';
 import { parseRgArgs, RgUsageError } from '../src/memory/rg.ts';
 
 const cleanups: (() => void)[] = [];
@@ -172,7 +173,7 @@ test('a bad plan changes nothing', () => {
   const { memory } = memoryAt('2026-12-02');
   memory.write('facts/cat.md', fact('cat.md', '猫の名前はモチ', 4, '2026-11-28'));
   expect(() => applyNight(memory, { used: ['cat.md', 'missing.md'] })).toThrow('no such fact');
-  expect(() => applyNight(memory, { memory: 'あ'.repeat(8_000) })).toThrow('at most 8000');
+  expect(() => applyNight(memory, { memory: 'あ'.repeat(8_001) })).toThrow('at most 8000');
   const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
   expect(() =>
     applyNight(memory, {
@@ -230,4 +231,32 @@ test('a USER.md never written to goes without adding anything to MEMORY.md', () 
   new Memory(dir, { git: false });
   expect(existsSync(join(dir, 'USER.md'))).toBe(false);
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe(starter);
+});
+
+test('moving USER.md keeps a file Git never had, and a second run after a stop half way adds nothing twice', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  new Memory(dir, { git: true });
+  writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
+  const memory = new Memory(dir, { git: true });
+  expect(execFileSync('git', ['show', 'HEAD~1:USER.md'], { cwd: dir, encoding: 'utf8' })).toBe(
+    '# USER\n\nSister: Aya.\n',
+  );
+
+  // As if a start had written MEMORY.md and then stopped before removing USER.md.
+  const moved = memory.note('MEMORY.md');
+  writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
+  new Memory(dir, { git: true });
+  expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe(moved);
+  expect(existsSync(join(dir, 'USER.md'))).toBe(false);
+});
+
+test('a plan and an edit count the limit the same way, without the final line break', () => {
+  const { memory } = memoryAt('2026-12-02');
+  expect(Plan.safeParse({ memory: 'あ'.repeat(8_000) }).success).toBe(true);
+  expect(Plan.safeParse({ memory: `${'あ'.repeat(8_000)}\n` }).success).toBe(true);
+  expect(Plan.safeParse({ memory: 'あ'.repeat(8_001) }).success).toBe(false);
+  expect(Plan.safeParse({ user: 'x' }).success).toBe(false);
+  applyNight(memory, { memory: 'あ'.repeat(8_000) });
+  expect(noteLength(memory.note('MEMORY.md'))).toBe(8_000);
 });

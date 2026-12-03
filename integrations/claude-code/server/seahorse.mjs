@@ -29072,6 +29072,7 @@ function globToRegex(glob) {
 var NOTES = ["MEMORY.md"];
 var EDITABLE = NOTES;
 var MEMORY_MAX_CHARS = 8e3;
+var noteLength = (text) => [...text.replace(/\r?\n$/, "")].length;
 var READ_LIMIT = 2e3;
 var LOG_FILE = /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 var LOCK_WAIT_MS = 1e4;
@@ -29118,22 +29119,24 @@ var Memory = class {
   }
   /**
    * A folder from an earlier version still has USER.md. Its words move into MEMORY.md, the one note now, under
-   * their own heading, and USER.md goes in the same commit, so Git keeps it as it was. Nothing is lost: a USER.md
-   * still as it started holds nothing of the owner's.
+   * their own heading. USER.md is first recorded in Git as it is, then removed, so the history keeps it. Nothing is
+   * lost: a USER.md still as it started holds nothing of the owner's. Safe to run again after a stop half way: words
+   * already moved are not added twice.
    */
   moveOldUser() {
     const path = join(this.dir, OLD_USER);
     if (!existsSync(path)) return;
+    this.commit("seahorse: keep USER.md before moving it", [OLD_USER]);
     const user = readFileSync(path, "utf8");
     if (user !== OLD_USER_STARTER && user.trim() !== "") {
-      const body = user.replace(/^# USER[ \t]*\r?\n/, "").trim();
+      const section = `## About the owner (from USER.md)
+
+${user.replace(/^# USER[ \t]*\r?\n/, "").trim()}
+`;
       const before = readFileSync(join(this.dir, "MEMORY.md"), "utf8");
-      this.write("MEMORY.md", `${before.trimEnd()}
+      if (!before.includes(section)) this.write("MEMORY.md", `${before.trimEnd()}
 
-## About the owner (from USER.md)
-
-${body}
-`);
+${section}`);
     }
     rmSync(path);
     this.commit("seahorse: move USER.md into MEMORY.md");
@@ -29167,8 +29170,9 @@ ${body}
     const every = wanted.length === 0 || wanted.includes(".");
     const allFacts = every || wanted.includes("facts");
     const allLog = every || wanted.includes("log");
-    const facts = this.facts().map((fact) => `facts/${fact.name}`).filter((path) => allFacts || wanted.includes(path)).map((path) => ({ path, text: readFileSync(join(this.dir, path), "utf8") }));
-    const log = this.logDays().map((day) => `log/${day}.jsonl`).filter((path) => allLog || wanted.includes(path)).map((path) => {
+    const chosen = (all, path) => (all || wanted.includes(path)) && globsAllow(options.globs, path.slice(path.lastIndexOf("/") + 1));
+    const facts = this.facts().map((fact) => `facts/${fact.name}`).filter((path) => chosen(allFacts, path)).map((path) => ({ path, text: readFileSync(join(this.dir, path), "utf8") }));
+    const log = this.logDays().map((day) => `log/${day}.jsonl`).filter((path) => chosen(allLog, path)).map((path) => {
       const text = readFileSync(join(this.dir, path), "utf8");
       return { path, text, searched: (line) => isMessage(line) };
     });
@@ -29213,8 +29217,8 @@ ${body}
       }
       after = replaceAll ? before.split(oldString).join(newString) : before.replace(oldString, () => newString);
     }
-    const length = [...after].length;
-    if (length > MEMORY_MAX_CHARS && length > [...before].length) {
+    const length = noteLength(after);
+    if (length > MEMORY_MAX_CHARS && length > noteLength(before)) {
       throw new MemoryError(
         `${file2} would be ${length} characters; it holds at most ${MEMORY_MAX_CHARS}. Shorten it in the same edit, or leave the detail to dreaming.`
       );
@@ -29356,7 +29360,7 @@ function applyLocked(memory, plan, day, read, files) {
     if (!fact) throw new MemoryError(`no such fact: ${name}`);
     return fact;
   };
-  if (plan.memory !== void 0 && [...withNewline(plan.memory)].length > MEMORY_MAX_CHARS) {
+  if (plan.memory !== void 0 && noteLength(plan.memory) > MEMORY_MAX_CHARS) {
     throw new MemoryError(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
   }
   for (const name of [...plan.used ?? [], ...(plan.overwrite ?? []).map((o) => o.name)]) find(name);
@@ -29476,7 +29480,7 @@ var Plan = external_exports.strictObject({
       keep: external_exports.boolean().optional()
     })
   ).optional(),
-  memory: external_exports.string().max(MEMORY_MAX_CHARS).optional()
+  memory: external_exports.string().refine((text) => noteLength(text) <= MEMORY_MAX_CHARS, `MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`).optional()
 });
 var INSTRUCTIONS = `You are dreaming for a long-term memory that one person (the owner) shares with every AI they use.
 During the day only a raw log grows: what was said, and which memory files the AIs looked at. Now you read one day of that log and decide how the memory changes. You answer with a plan: call dream_apply with the token you were given and the plan.

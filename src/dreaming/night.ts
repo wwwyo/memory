@@ -14,7 +14,7 @@
 
 import { daysBetween, FACT_NAME, type Fact, formatFact } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
-import { MEMORY_MAX_CHARS, type Memory, MemoryError } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
 
 /** What one night decided. File names are names inside facts/. */
 export interface NightPlan {
@@ -62,7 +62,7 @@ function applyLocked(
     if (!fact) throw new MemoryError(`no such fact: ${name}`);
     return fact;
   };
-  if (plan.memory !== undefined && [...withNewline(plan.memory)].length > MEMORY_MAX_CHARS) {
+  if (plan.memory !== undefined && noteLength(plan.memory) > MEMORY_MAX_CHARS) {
     throw new MemoryError(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
   }
   // Check the whole plan before writing anything, so a bad plan leaves the memory as it was.

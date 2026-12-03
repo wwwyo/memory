@@ -244,7 +244,7 @@ export function rg(files: readonly RgFile[], o: RgOptions): RgResult {
   return { output: out.length ? `${out.join('\n')}\n` : '', files: matched };
 }
 
-function globsAllow(globs: readonly string[], name: string): boolean {
+export function globsAllow(globs: readonly string[], name: string): boolean {
   const include = globs.filter((g) => !g.startsWith('!'));
   const exclude = globs.filter((g) => g.startsWith('!')).map((g) => g.slice(1));
   if (exclude.some((g) => globToRegex(g).test(name))) return false;

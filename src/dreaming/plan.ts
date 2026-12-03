@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { MEMORY_MAX_CHARS, type Memory, MemoryError } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
 import type { NightPlan } from './night.ts';
 
 /** How much of the memory's facts go into one day's material, at most (characters). */
@@ -30,7 +30,10 @@ export const Plan = z.strictObject({
       }),
     )
     .optional(),
-  memory: z.string().max(MEMORY_MAX_CHARS).optional(),
+  memory: z
+    .string()
+    .refine((text) => noteLength(text) <= MEMORY_MAX_CHARS, `MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`)
+    .optional(),
 });
 
 export const INSTRUCTIONS = `You are dreaming for a long-term memory that one person (the owner) shares with every AI they use.

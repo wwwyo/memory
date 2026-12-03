@@ -29,7 +29,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact } from './fact.ts';
-import { parseRgArgs, type RgResult, rg } from './rg.ts';
+import { globsAllow, parseRgArgs, type RgResult, rg } from './rg.ts';
 
 /** The note at the top of the folder, always in context: offered as an MCP resource and editable. */
 export const NOTES = ['MEMORY.md'] as const;
@@ -37,6 +37,8 @@ export const EDITABLE = NOTES;
 export type Editable = (typeof EDITABLE)[number];
 /** How long MEMORY.md may be. It is in context in every conversation, so the memory keeps it short. */
 export const MEMORY_MAX_CHARS = 8_000;
+/** A note's length as its limit counts it: characters, not counting the final line break. */
+export const noteLength = (text: string): number => [...text.replace(/\r?\n$/, '')].length;
 const READ_LIMIT = 2_000;
 /** A raw log file's path inside the folder. */
 export const LOG_FILE = /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/;
@@ -108,17 +110,19 @@ export class Memory {
 
   /**
    * A folder from an earlier version still has USER.md. Its words move into MEMORY.md, the one note now, under
-   * their own heading, and USER.md goes in the same commit, so Git keeps it as it was. Nothing is lost: a USER.md
-   * still as it started holds nothing of the owner's.
+   * their own heading. USER.md is first recorded in Git as it is, then removed, so the history keeps it. Nothing is
+   * lost: a USER.md still as it started holds nothing of the owner's. Safe to run again after a stop half way: words
+   * already moved are not added twice.
    */
   private moveOldUser(): void {
     const path = join(this.dir, OLD_USER);
     if (!existsSync(path)) return; // another process moved it first
+    this.commit('seahorse: keep USER.md before moving it', [OLD_USER]);
     const user = readFileSync(path, 'utf8');
     if (user !== OLD_USER_STARTER && user.trim() !== '') {
-      const body = user.replace(/^# USER[ \t]*\r?\n/, '').trim();
+      const section = `## About the owner (from USER.md)\n\n${user.replace(/^# USER[ \t]*\r?\n/, '').trim()}\n`;
       const before = readFileSync(join(this.dir, 'MEMORY.md'), 'utf8');
-      this.write('MEMORY.md', `${before.trimEnd()}\n\n## About the owner (from USER.md)\n\n${body}\n`);
+      if (!before.includes(section)) this.write('MEMORY.md', `${before.trimEnd()}\n\n${section}`);
     }
     rmSync(path);
     // Everything, not just the two paths: a USER.md that Git never had would make naming it fail.
@@ -166,13 +170,16 @@ export class Memory {
     const every = wanted.length === 0 || wanted.includes('.');
     const allFacts = every || wanted.includes('facts');
     const allLog = every || wanted.includes('log');
+    // Files a path or a glob leaves out are not read at all.
+    const chosen = (all: boolean, path: string) =>
+      (all || wanted.includes(path)) && globsAllow(options.globs, path.slice(path.lastIndexOf('/') + 1));
     const facts = this.facts()
       .map((fact) => `facts/${fact.name}`)
-      .filter((path) => allFacts || wanted.includes(path))
+      .filter((path) => chosen(allFacts, path))
       .map((path) => ({ path, text: readFileSync(join(this.dir, path), 'utf8') }));
     const log = this.logDays()
       .map((day) => `log/${day}.jsonl`)
-      .filter((path) => allLog || wanted.includes(path))
+      .filter((path) => chosen(allLog, path))
       .map((path) => {
         const text = readFileSync(join(this.dir, path), 'utf8');
         return { path, text, searched: (line: string) => isMessage(line) };
@@ -229,8 +236,8 @@ export class Memory {
       after = replaceAll ? before.split(oldString).join(newString) : before.replace(oldString, () => newString);
     }
     // An edit that shortens is always taken, so a note left too long (moved from an earlier version) can be cut.
-    const length = [...after].length;
-    if (length > MEMORY_MAX_CHARS && length > [...before].length) {
+    const length = noteLength(after);
+    if (length > MEMORY_MAX_CHARS && length > noteLength(before)) {
       throw new MemoryError(
         `${file} would be ${length} characters; it holds at most ${MEMORY_MAX_CHARS}. Shorten it in the same edit, or leave the detail to dreaming.`,
       );
