@@ -25,5 +25,11 @@
   },
   "engines": {
     "node": ">=22.18"
+  },
+  "trustedDependencies": [
+    "esbuild"
+  ],
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }

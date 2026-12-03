@@ -33,7 +33,7 @@ seahorse/
 │   └── auth.ts           Constant-time bearer check (fails closed without a token)
 ├── integrations/
 │   └── claude-code/      The Claude Code plugin: .mcp.json, hooks/ (hook.mjs), skills/dream, server/seahorse.mjs
-│                         (a bundle of src/ and its THIRD-PARTY-NOTICES.md, made by `pnpm build:plugin`;
+│                         (a bundle of src/ and its THIRD-PARTY-NOTICES.md, made by `bun run build:plugin`;
 │                         never edit them by hand)
 ├── .claude-plugin/       marketplace.json, so the plugin installs from this repository
 ├── scripts/              build-plugin.mjs: builds the plugin's server and its license notices
@@ -48,18 +48,19 @@ Tools are managed with mise.
 
 ```bash
 mise install
-pnpm install
-pnpm start                       # stdio against ~/.seahorse (SEAHORSE_DIR or --dir to move it)
-pnpm start:http                  # 127.0.0.1:8791/mcp; needs SEAHORSE_TOKEN, which the owner sets
-pnpm check                       # Biome lint + format check; pnpm format writes fixes
-pnpm typecheck
-pnpm test
-pnpm build:plugin                # rebuild integrations/claude-code/server/ from src/ (scripts/build-plugin.mjs)
+bun install
+bun run start                   # stdio against ~/.seahorse (SEAHORSE_DIR or --dir to move it)
+bun run start:http              # 127.0.0.1:8791/mcp; needs SEAHORSE_TOKEN, which the owner sets
+bun run check                   # Biome lint + format check; bun run format writes fixes
+bun run typecheck
+bun run test
+bun run build:plugin            # rebuild integrations/claude-code/server/ from src/ (scripts/build-plugin.mjs)
 ```
 
 - `src/` runs on plain Node with type stripping (no build), so only erasable TypeScript (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.
 - In stdio mode stdout is the MCP protocol: write logs to stderr only.
-- Dependencies are exact-pinned with a 7-day cooldown (`saveExact`, `minimumReleaseAge` in `pnpm-workspace.yaml`; pnpm 11 ignores them in `.npmrc`). Only esbuild may run install scripts.
+- Bun installs the packages and runs the scripts; seahorse itself, the tests and the plugin's server run on Node. Always `bun run test`: `bun test` is Bun's own runner.
+- Dependencies are exact-pinned with a 7-day cooldown (`exact`, `minimumReleaseAge` in `bunfig.toml`). Only esbuild may run install scripts (`trustedDependencies` in `package.json`).
 - The memory needs Git on the machine for its history; without it seahorse runs and keeps no history.
 - Biome skips Markdown and YAML.
 
@@ -67,7 +68,7 @@ pnpm build:plugin                # rebuild integrations/claude-code/server/ from
 
 - **Keep the memory rules intact.** They live in `src/memory/memory.ts`: keep everything (the raw log is append-only, nothing is deleted), forget only by overwriting, strength by FSRS (a search is not a use, a read is a weak use graded Hard, a reply relying on a fact is a strong use graded Good, a correction is Again), every fact points to its raw log lines, never translate. Facts are written only by dreaming, never by a conversation tool. Dreaming is defined in seahorse and run by the client: the client decides when, its own model judges, and seahorse checks the plan against the day's raw log and applies it (`dream_apply`); seahorse never starts a model or a schedule itself. The conversation tools are `rg`, `read` and `edit` (USER.md and MEMORY.md only), with no semantic search; the dreaming tools are `dream_status`, `dream_begin`, `dream_apply` and `dream_abort`, with the `dream` prompt; the resources are USER.md and MEMORY.md. USER.md holds at most 4,000 characters; the limit is the memory's, not the client's. No persona or behavior files: those belong to the client. A change to any of them is a product decision for the owner, not a refactor.
 - **Know only this repository.** Docs describe what seahorse is and how to run it. Do not describe or link to other repositories or business matters, or to any particular client outside the parts about its `integrations/` packaging; those may point here, never the other way.
-- **No dependency on any one client.** Nothing client-specific in `src/`, tool names or descriptions. The one exception is `integrations/<client>/`: thin packaging for one client, which reaches seahorse only through its CLI and MCP and holds none of the memory's rules. After changing `src/`, run `pnpm build:plugin` and commit the bundle (CI checks it).
+- **No dependency on any one client.** Nothing client-specific in `src/`, tool names or descriptions. The one exception is `integrations/<client>/`: thin packaging for one client, which reaches seahorse only through its CLI and MCP and holds none of the memory's rules. After changing `src/`, run `bun run build:plugin` and commit the bundle (CI checks it).
 - **No UI.** Clients reach memory only through MCP.
 - **Never handle secret values.** Only names and places (`SEAHORSE_TOKEN` in the owner's shell).
 - **Local first.** Every feature works in the local process; a hosted version comes later, on the same memory. Nothing published, deployed or put on a domain by agents: deploys, domains and cloud resources are created by the owner, and agents write the steps.
