@@ -11,9 +11,9 @@ Who an assistant is and how it behaves differ by client: one person may use seve
 ## Decision
 
 - `SOUL.md` and `AGENTS.md` leave the memory. A client keeps its own persona and behavior. How to use the memory is the server's MCP instructions.
-- `USER.md` and `MEMORY.md` stay, and are offered as MCP resources (`seahorse:///USER.md`, `seahorse:///MEMORY.md`), so a client that loads resources at the start of a conversation gets them without a tool call. `read` and `edit` still reach them.
+- `USER.md` and `MEMORY.md` stay, and are offered as MCP resources (`memory:///USER.md`, `memory:///MEMORY.md`), so a client that loads resources at the start of a conversation gets them without a tool call. `read` and `edit` still reach them.
 - `USER.md` keeps its limit of 4,000 characters. Limits on what is always in context are the memory's to set; a client loads what it is given.
-- seahorse does not read, edit or create `SOUL.md` or `AGENTS.md`, and never deletes a file from the memory folder. An owner whose folder still holds them from an earlier version deletes them by hand.
+- `memory` does not read, edit or create `SOUL.md` or `AGENTS.md`, and never deletes a file from the memory folder. An owner whose folder still holds them from an earlier version deletes them by hand.
 
 ## Consequences
 

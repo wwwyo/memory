@@ -17,7 +17,7 @@ afterEach(() => {
 
 /** A memory folder with a clock the test moves by hand. */
 function memoryAt(day: string, git = false) {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const clock = { now: new Date(`${day}T12:00:00`) };
   return { memory: new Memory(dir, { now: () => clock.now, git }), clock, dir };
@@ -197,7 +197,7 @@ test('a bad plan changes nothing', () => {
 });
 
 test('a folder from an earlier version has its USER.md moved into MEMORY.md, once, with Git keeping the old file', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   new Memory(dir, { git: true }).edit('MEMORY.md', '', '- 歯医者は 12/05');
   writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');
@@ -213,7 +213,7 @@ test('a folder from an earlier version has its USER.md moved into MEMORY.md, onc
     '# USER\n\nSister: Aya.\n',
   );
   expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
-    'seahorse: move USER.md into MEMORY.md\n',
+    'memory: move USER.md into MEMORY.md\n',
   );
   const after = memory.note('MEMORY.md');
   new Memory(dir, { git: true });
@@ -221,7 +221,7 @@ test('a folder from an earlier version has its USER.md moved into MEMORY.md, onc
 });
 
 test('a USER.md never written to goes without adding anything to MEMORY.md', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const starter = new Memory(dir, { git: false }).note('MEMORY.md');
   writeFileSync(
@@ -234,7 +234,7 @@ test('a USER.md never written to goes without adding anything to MEMORY.md', () 
 });
 
 test('moving USER.md keeps a file Git never had, and a second run after a stop half way adds nothing twice', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   new Memory(dir, { git: true });
   writeFileSync(join(dir, 'USER.md'), '# USER\n\nSister: Aya.\n');

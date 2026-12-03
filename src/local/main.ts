@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// seahorse on your own machine: one process over one folder of Markdown files, kept in Git.
+// memory on your own machine: one process over one folder of Markdown files, kept in Git.
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,20 +11,20 @@ import { Memory } from '../memory/memory.ts';
 import { startHttp } from './http.ts';
 
 const DEFAULT_PORT = 8791;
-const DEFAULT_DIR = join(homedir(), '.seahorse');
+const DEFAULT_DIR = join(homedir(), '.memory');
 
 const USAGE = `Usage:
-  seahorse [stdio] [--dir <path>]             MCP over stdin/stdout (default)
-  seahorse http [--port <n>] [--dir <path>]   MCP over HTTP on 127.0.0.1 (needs SEAHORSE_TOKEN)
-  seahorse log [--dir <path>]                 append conversation to the raw log: one JSON object per
+  memory [stdio] [--dir <path>]             MCP over stdin/stdout (default)
+  memory http [--port <n>] [--dir <path>]   MCP over HTTP on 127.0.0.1 (needs MEMORY_TOKEN)
+  memory log [--dir <path>]                 append conversation to the raw log: one JSON object per
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
-  seahorse status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
+  memory status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
                                               the last dream, sessions since, days waiting, a dream running
-  seahorse notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
+  memory notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
 
-The memory folder defaults to $SEAHORSE_DIR, else ~/.seahorse. Dreaming, which turns past days of raw log
+The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming, which turns past days of raw log
 into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
 
 const MODES = ['stdio', 'http', 'log', 'status', 'notes'];
@@ -47,24 +47,24 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
 
-  const token = process.env.SEAHORSE_TOKEN;
+  const token = process.env.MEMORY_TOKEN;
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   if (mode === 'http' && !token) {
-    console.error('seahorse: set SEAHORSE_TOKEN before starting the HTTP server (stdio needs no token).');
+    console.error('memory: set MEMORY_TOKEN before starting the HTTP server (stdio needs no token).');
     process.exitCode = 1;
     return;
   }
   if (mode === 'http' && (!Number.isInteger(port) || port < 0 || port > 65_535)) {
-    console.error(`seahorse: invalid port ${values.port}`);
+    console.error(`memory: invalid port ${values.port}`);
     process.exitCode = 2;
     return;
   }
 
-  // Everything seahorse creates is readable by the owner only.
+  // Everything it creates is readable by the owner only.
   process.umask(0o077);
-  const dir = resolve(values.dir ?? (process.env.SEAHORSE_DIR || DEFAULT_DIR));
+  const dir = resolve(values.dir ?? (process.env.MEMORY_DIR || DEFAULT_DIR));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  // The default folder is seahorse's own, so keep it private even if it existed before.
+  // The default folder is the memory's own, so keep it private even if it existed before.
   if (dir === DEFAULT_DIR) chmodSync(DEFAULT_DIR, 0o700);
   const memory = new Memory(dir);
 
@@ -87,14 +87,14 @@ async function main(argv: string[]): Promise<void> {
   if (mode === 'stdio') {
     await buildServer(memory).connect(new StdioServerTransport());
     process.stdin.on('end', shutdown);
-    console.error(`seahorse: stdio, memory at ${dir}`);
+    console.error(`memory: stdio, memory at ${dir}`);
     return;
   }
 
   const server = await startHttp({ port, token, memory });
   const address = server.address();
   const actual = typeof address === 'object' && address ? address.port : port;
-  console.error(`seahorse: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
+  console.error(`memory: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
 }
 
 /** Check every line first, then append them all, so a bad line leaves the raw log untouched. */
@@ -130,6 +130,6 @@ function appendConversation(memory: Memory, input: string): void {
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {
-  console.error(`seahorse: ${(error as Error).message}`);
+  console.error(`memory: ${(error as Error).message}`);
   process.exitCode = 1;
 });

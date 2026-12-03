@@ -10,7 +10,7 @@ const OUT = join(ROOT, 'integrations/claude-code/server');
 
 const { metafile } = await build({
   entryPoints: [join(ROOT, 'src/local/main.ts')],
-  outfile: join(OUT, 'seahorse.mjs'),
+  outfile: join(OUT, 'memory.mjs'),
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -31,9 +31,9 @@ for (const input of Object.keys(metafile.inputs)) {
 const notices = [
   '# Third-party notices',
   '',
-  'seahorse.mjs is seahorse (MIT, below) bundled with these packages, each under its own license.',
+  'memory.mjs is memory (MIT, below) bundled with these packages, each under its own license.',
   '',
-  section('seahorse', readFileSync(join(ROOT, 'LICENSE'), 'utf8')),
+  section('memory', readFileSync(join(ROOT, 'LICENSE'), 'utf8')),
 ];
 for (const [name, dir] of [...packages].sort(([a], [b]) => a.localeCompare(b))) {
   const { version, license } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));

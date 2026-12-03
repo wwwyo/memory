@@ -1,8 +1,8 @@
 # Third-party notices
 
-seahorse.mjs is seahorse (MIT, below) bundled with these packages, each under its own license.
+memory.mjs is memory (MIT, below) bundled with these packages, each under its own license.
 
-## seahorse
+## memory
 
 ```text
 MIT License

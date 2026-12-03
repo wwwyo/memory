@@ -1,8 +1,8 @@
 {
   "mcpServers": {
-    "seahorse": {
+    "memory": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/server/seahorse.mjs"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/memory.mjs"]
     }
   }
 }

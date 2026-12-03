@@ -1,11 +1,11 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../assets/logo/seahorse-logo-dark.svg">
-    <img src="../assets/logo/seahorse-logo.svg" alt="seahorse" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/logo/memory-logo-dark.svg">
+    <img src="../assets/logo/memory-logo.svg" alt="memory" height="71">
   </picture>
 </h1>
 
-[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE) · [English](../README.md)
+[![CI](https://github.com/wwwyo/memory/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/memory/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../LICENSE) · [English](../README.md)
 
 使っているすべての AI に共通の、長く持つ記憶。ひとつの AI に一度話せば、ほかの AI も元の言葉と出どころつきで知っている。
 
@@ -25,13 +25,13 @@
 
 ## 記憶のフォルダ
 
-既定は `~/.seahorse`（`SEAHORSE_DIR` か `--dir <path>` で変えられる）。フォルダも中のファイルも自分だけが読める。
+既定は `~/.memory`（`MEMORY_DIR` か `--dir <path>` で変えられる）。フォルダも中のファイルも自分だけが読める。
 
 | 場所 | 中身 | 書くもの |
 | --- | --- | --- |
 | `MEMORY.md` | AI が毎回知っておくべき自分のこと、いちばん大事なことの要約と目次。8,000 字まで。いつも文脈に入れる唯一のノートで、会話の頭で読み込む MCP の resource。探す前に読む。 | dream のたびに書き直す。AI も `edit` できる |
 | `facts/*.md` | 1 ファイルに事実 1 つ。`about` タグ、日付、出典、`S`、`D`、最後に使った日、そのあとに事実。 | dreaming だけ |
-| `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込み、クライアントが始めたセッションを 1 件 1 行の JSON で。追記だけ。 | seahorse と `seahorse log` |
+| `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込み、クライアントが始めたセッションを 1 件 1 行の JSON で。追記だけ。 | `memory` と `memory log` |
 | `night.json` | dreaming が事実にし終えた最後の日と、その時刻。 | dreaming |
 
 前の版のフォルダに `USER.md` が残っていれば、起動時にその中身を `MEMORY.md`（「About the owner (from USER.md)」の見出しの下）へ移す。元のファイルは Git に残る。
@@ -55,8 +55,8 @@ The owner waters the tomatoes every morning.
 Node 22.18 以上、パッケージを入れる Bun（repository は mise で Node 26 と Bun を固定）と Git が要る。ビルドは無く、Node が TypeScript をそのまま動かす。
 
 ```bash
-git clone https://github.com/wwwyo/seahorse.git
-cd seahorse
+git clone https://github.com/wwwyo/memory.git
+cd memory
 bun install
 ```
 
@@ -67,47 +67,47 @@ bun install
 ```json
 {
   "mcpServers": {
-    "seahorse": {
+    "memory": {
       "command": "node",
-      "args": ["/absolute/path/to/seahorse/src/local/main.ts"]
+      "args": ["/absolute/path/to/memory/src/local/main.ts"]
     }
   }
 }
 ```
 
-クライアントごとに seahorse のプロセスが 1 つ立ち、全部が同じフォルダを使う。だから 1 つの AI が残したことを、ほかの AI も探せる。stdio にトークンは無い。プロセスを起動したクライアントだけが話せる。
+クライアントごとに `memory` のプロセスが 1 つ立ち、全部が同じフォルダを使う。だから 1 つの AI が残したことを、ほかの AI も探せる。stdio にトークンは無い。プロセスを起動したクライアントだけが話せる。
 
 ### または Claude Code の plugin で
 
-[integrations/claude-code](../integrations/claude-code) が seahorse を Claude Code 用にまとめている。clone も install も要らない:
+[integrations/claude-code](../integrations/claude-code) が `memory` を Claude Code 用にまとめている。clone も install も要らない:
 
 ```
-/plugin marketplace add wwwyo/seahorse
-/plugin install seahorse@seahorse
+/plugin marketplace add wwwyo/memory
+/plugin install memory@memory
 ```
 
 MCP サーバー（1 ファイルに bundle したもの）、hook、skill が入る:
 
-- **セッションの開始:** `MEMORY.md` を会話の文脈に入れる。dream の時期が来ていれば裏で dream を始める: 前回の dream から 24 時間以上たち、その間に 5 セッション以上あり、ほかで dream が動いていないとき。dream は Claude Code 自身をヘッドレス（`claude -p`）で動かし、いまログインしているやり方のままなので自分のサブスクリプションで動く。`ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` は環境から外し、dream のツール以外のツールなし、自分の設定・plugin・hook なしで動かす。出力は記憶のフォルダの隣のファイル（既定は `~/.seahorse-dream.log`）に書く。
+- **セッションの開始:** `MEMORY.md` を会話の文脈に入れる。dream の時期が来ていれば裏で dream を始める: 前回の dream から 24 時間以上たち、その間に 5 セッション以上あり、ほかで dream が動いていないとき。dream は Claude Code 自身をヘッドレス（`claude -p`）で動かし、いまログインしているやり方のままなので自分のサブスクリプションで動く。`ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` は環境から外し、dream のツール以外のツールなし、自分の設定・plugin・hook なしで動かす。出力は記憶のフォルダの隣のファイル（既定は `~/.memory-dream.log`）に書く。
 - **毎回の発言と返答:** 生ログに足す。dreaming が、返答がどの事実に頼ったかを判断できるように。
-- **`/seahorse:dream`:** いまのセッションで、すぐ dream する。
+- **`/memory:dream`:** いまのセッションで、すぐ dream する。
 
-設定は Claude Code が動く環境から読む。どれも任意: `SEAHORSE_DIR`（記憶のフォルダ）、`SEAHORSE_DREAM=off`（裏で dream しない）、`SEAHORSE_DREAM_HOURS` と `SEAHORSE_DREAM_SESSIONS`（dream の時期）、`SEAHORSE_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
+設定は Claude Code が動く環境から読む。どれも任意: `MEMORY_DIR`（記憶のフォルダ）、`MEMORY_DREAM=off`（裏で dream しない）、`MEMORY_DREAM_HOURS` と `MEMORY_DREAM_SESSIONS`（dream の時期）、`MEMORY_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
 
 ### または 127.0.0.1 の HTTP で
 
 コマンドではなく URL を受け取るクライアント向け:
 
 ```bash
-export SEAHORSE_TOKEN=...          # 自分で決める。例: openssl rand -base64 32
+export MEMORY_TOKEN=...           # 自分で決める。例: openssl rand -base64 32
 bun run start:http                # http://127.0.0.1:8791/mcp（--port で変更）
 ```
 
 ```json
-{ "url": "http://127.0.0.1:8791/mcp", "headers": { "Authorization": "Bearer <SEAHORSE_TOKEN>" } }
+{ "url": "http://127.0.0.1:8791/mcp", "headers": { "Authorization": "Bearer <MEMORY_TOKEN>" } }
 ```
 
-127.0.0.1 だけで待ち受け、トークンの無いリクエスト、別のホスト名、Web ページからのリクエスト（`Origin` ヘッダーつき）は断る。`SEAHORSE_TOKEN` が無いと起動しない。
+127.0.0.1 だけで待ち受け、トークンの無いリクエスト、別のホスト名、Web ページからのリクエスト（`Origin` ヘッダーつき）は断る。`MEMORY_TOKEN` が無いと起動しない。
 
 ### 会話を生ログに足す
 
@@ -115,21 +115,21 @@ bun run start:http                # http://127.0.0.1:8791/mcp（--port で変更
 
 ```bash
 echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-client"}' \
-  | node /absolute/path/to/seahorse/src/local/main.ts log
+  | node /absolute/path/to/memory/src/local/main.ts log
 ```
 
 1 行ずつ、言った通りに時刻つきで追記され、どこに入ったか（`log/<日付>.jsonl#L<行>`）を出す。形の崩れた行が 1 つでもあれば、何も追記しない。
 
 ### dream する
 
-dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、事実を書く。今日のログは後の dream に回す。seahorse は dream のやり方を定め、結果を確かめるだけで、自分ではモデルを起動せず、決まった時刻にも動かない。クライアントが、自分の決めたときに、自分のモデルで、MCP を通して動かす:
+dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、事実を書く。今日のログは後の dream に回す。`memory` は dream のやり方を定め、結果を確かめるだけで、自分ではモデルを起動せず、決まった時刻にも動かない。クライアントが、自分の決めたときに、自分のモデルで、MCP を通して動かす:
 
 1. `dream_status` が、前回 dream した時刻、それから始まったセッションの数（クライアントが MCP でつなぐたびに 1 セッション）、待っている過去の日、ほかで dream が動いているかを返す。クライアントはこれを見て、いま dream するかを決める。たとえば十分使われたあと 1 日 1 回。
 2. `dream_begin` が dream を押さえ、待っているいちばん古い日を渡す: トークン、指示、その日の材料（引用する行番号つきの生ログ、`MEMORY.md`、事実）。
-3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。seahorse は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
+3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。`memory` は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
 4. 待っている日があれば、次を begin する。
 
-`seahorse status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。`seahorse notes` は MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
+`memory status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。`memory notes` は MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
 
 `dream` prompt が、この手順をクライアントのモデルに渡す。dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
 
@@ -144,22 +144,22 @@ dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日�
 
 | resource | 中身 |
 | --- | --- |
-| `seahorse:///MEMORY.md` | `MEMORY.md` の全文。 |
+| `memory:///MEMORY.md` | `MEMORY.md` の全文。 |
 
 | prompt | 中身 |
 | --- | --- |
 | `dream` | dreaming の手順。クライアントのモデルに渡す。 |
 
-MCP の resource を毎回の会話に読み込めるクライアントは、それを読み込む。サーバーの instructions でも、載っていなければ `read` で読むよう AI に頼んでいる。アシスタントが誰でどう振る舞うかはクライアントが持つもので、記憶の役目ではないので、seahorse は人格のファイルを持たない。記憶の使い方は、サーバーの MCP の instructions として渡す。
+MCP の resource を毎回の会話に読み込めるクライアントは、それを読み込む。サーバーの instructions でも、載っていなければ `read` で読むよう AI に頼んでいる。アシスタントが誰でどう振る舞うかはクライアントが持つもので、記憶の役目ではないので、`memory` は人格のファイルを持たない。記憶の使い方は、サーバーの MCP の instructions として渡す。
 
-seahorse は特定のクライアントに依存しない。どの MCP クライアントでも使える。
+`memory` は特定のクライアントに依存しない。どの MCP クライアントでも使える。
 
 ## 開発
 
 ```bash
 mise install
 bun install
-bun run start                   # stdio。~/.seahorse を使う
+bun run start                   # stdio。~/.memory を使う
 bun run check                   # Biome の lint と format の確認。bun run format で直す
 bun run typecheck && bun run test
 bun run build:plugin            # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
@@ -173,7 +173,7 @@ bun run build:plugin            # src/ を変えたら Claude Code の plugin �
 
 | 秘密の値 | 置き場所 | 用途 |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | 自分のシェル（ローカルの HTTP 用） | HTTP で MCP クライアントが送る bearer token。未設定なら HTTP では使えない。stdio では使わない。 |
+| `MEMORY_TOKEN` | 自分のシェル（ローカルの HTTP 用） | HTTP で MCP クライアントが送る bearer token。未設定なら HTTP では使えない。stdio では使わない。 |
 
 ## ライセンス
 

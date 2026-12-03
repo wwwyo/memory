@@ -19,7 +19,7 @@ import { Memory } from '../src/memory/memory.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const PLUGIN = join(ROOT, 'integrations/claude-code');
-const SERVER = join(PLUGIN, 'server/seahorse.mjs');
+const SERVER = join(PLUGIN, 'server/memory.mjs');
 const HOOK = join(PLUGIN, 'hooks/hook.mjs');
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-plugin-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-plugin-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -37,11 +37,11 @@ const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
 
 function hook(event: string, input: unknown, env: Record<string, string>) {
   const clean = { ...process.env };
-  delete clean.SEAHORSE_DREAMING;
+  delete clean.MEMORY_DREAMING;
   return spawnSync(process.execPath, [HOOK, event], {
     input: JSON.stringify(input),
     encoding: 'utf8',
-    env: { ...clean, SEAHORSE_DREAM: 'off', ...env },
+    env: { ...clean, MEMORY_DREAM: 'off', ...env },
   });
 }
 
@@ -56,11 +56,11 @@ test('manifests: the marketplace lists the plugin, and the plugin runs its own b
   expect(marketplace.plugins).toEqual([
     expect.objectContaining({ name: plugin.name, source: './integrations/claude-code' }),
   ]);
-  expect(plugin.name).toBe('seahorse');
-  expect(json(join(PLUGIN, '.mcp.json')).mcpServers.seahorse).toEqual({
+  expect(plugin.name).toBe('memory');
+  expect(json(join(PLUGIN, '.mcp.json')).mcpServers.memory).toEqual({
     command: 'node',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder Claude Code expands, not a template
-    args: ['${CLAUDE_PLUGIN_ROOT}/server/seahorse.mjs'],
+    args: ['${CLAUDE_PLUGIN_ROOT}/server/memory.mjs'],
   });
   const hooks = json(join(PLUGIN, 'hooks/hooks.json')).hooks;
   expect(Object.keys(hooks)).toEqual(['SessionStart', 'UserPromptSubmit', 'Stop']);
@@ -78,13 +78,13 @@ test('hooks: a hook reached through a link still runs', () => {
   const result = spawnSync(process.execPath, [join(link, 'hooks/hook.mjs'), 'prompt'], {
     input: JSON.stringify({ prompt: 'through a link' }),
     encoding: 'utf8',
-    env: { ...process.env, SEAHORSE_DIR: dir, SEAHORSE_DREAM: 'off', SEAHORSE_DREAMING: '' },
+    env: { ...process.env, MEMORY_DIR: dir, MEMORY_DREAM: 'off', MEMORY_DREAMING: '' },
   });
   expect(result.status).toBe(0);
   expect(logOf(dir)).toContain('through a link');
 });
 
-test('the bundled server is a whole seahorse: MCP over stdio and the CLI', async () => {
+test('the bundled server is a whole memory: MCP over stdio and the CLI', async () => {
   const dir = tempDir();
   const client = new Client({ name: 'plugin-test', version: '0.0.0' });
   await client.connect(
@@ -99,7 +99,7 @@ test('the bundled server is a whole seahorse: MCP over stdio and the CLI', async
 
 test('hooks: the owner and the reply go into the raw log, from the input or the transcript', () => {
   const dir = tempDir();
-  const env = { SEAHORSE_DIR: dir };
+  const env = { MEMORY_DIR: dir };
   expect(hook('prompt', { session_id: 's1', prompt: 'トマトに毎朝水をやる' }, env).status).toBe(0);
   expect(hook('stop', { session_id: 's1', last_assistant_message: 'わかりました' }, env).status).toBe(0);
 
@@ -136,7 +136,7 @@ test('hooks: the owner and the reply go into the raw log, from the input or the 
 test('hooks: a session starts with MEMORY.md in context', () => {
   const dir = tempDir();
   new Memory(dir, { git: false }).edit('MEMORY.md', '', '- 猫の名前はモチ');
-  const result = hook('session-start', { session_id: 's1', source: 'startup' }, { SEAHORSE_DIR: dir });
+  const result = hook('session-start', { session_id: 's1', source: 'startup' }, { MEMORY_DIR: dir });
   expect(result.status).toBe(0);
   const context = JSON.parse(result.stdout).hookSpecificOutput;
   expect(context.hookEventName).toBe('SessionStart');
@@ -158,13 +158,13 @@ test('hooks: when dreaming is due, a session start dreams in the background with
   const fake = join(root, 'claude');
   writeFileSync(
     fake,
-    `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), dreaming: process.env.SEAHORSE_DREAMING ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, dir: process.env.SEAHORSE_DIR }));\n`,
+    `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), dreaming: process.env.MEMORY_DREAMING ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, dir: process.env.MEMORY_DIR }));\n`,
   );
   chmodSync(fake, 0o755);
-  const env = { SEAHORSE_DIR: dir, SEAHORSE_CLAUDE: fake, SEAHORSE_DREAM: 'on', ANTHROPIC_API_KEY: 'not-a-real-key' };
+  const env = { MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAM: 'on', ANTHROPIC_API_KEY: 'not-a-real-key' };
 
   // Not due with more sessions asked for: nothing starts.
-  expect(hook('session-start', {}, { ...env, SEAHORSE_DREAM_SESSIONS: '6' }).status).toBe(0);
+  expect(hook('session-start', {}, { ...env, MEMORY_DREAM_SESSIONS: '6' }).status).toBe(0);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(existsSync(seen)).toBe(false);
 
@@ -180,15 +180,15 @@ test('hooks: when dreaming is due, a session start dreams in the background with
   expect(flag('--tools')).toBe('');
   expect(flag('--setting-sources')).toBe('');
   expect(flag('--allowedTools')).toBe(
-    'mcp__seahorse__dream_status,mcp__seahorse__dream_begin,mcp__seahorse__dream_apply,mcp__seahorse__dream_abort',
+    'mcp__memory__dream_status,mcp__memory__dream_begin,mcp__memory__dream_apply,mcp__memory__dream_abort',
   );
-  expect(flag('--disallowedTools')).toBe('mcp__seahorse__rg,mcp__seahorse__read,mcp__seahorse__edit');
-  expect(JSON.parse(flag('--mcp-config')).mcpServers.seahorse.args).toEqual([SERVER]);
+  expect(flag('--disallowedTools')).toBe('mcp__memory__rg,mcp__memory__read,mcp__memory__edit');
+  expect(JSON.parse(flag('--mcp-config')).mcpServers.memory.args).toEqual([SERVER]);
   expect(call.args).toContain('--strict-mcp-config');
   expect(call.args).toContain('--no-session-persistence');
 
   // Inside that background dream, the hooks do nothing: it neither logs itself nor starts another dream.
-  const inside = hook('prompt', { prompt: 'dream' }, { SEAHORSE_DIR: dir, SEAHORSE_DREAMING: '1' });
+  const inside = hook('prompt', { prompt: 'dream' }, { MEMORY_DIR: dir, MEMORY_DREAMING: '1' });
   expect(inside.status).toBe(0);
   const today = join(dir, 'log', `${new Memory(dir, { git: false }).today()}.jsonl`);
   expect(existsSync(today) ? readFileSync(today, 'utf8') : '').not.toContain('"text":"dream"');

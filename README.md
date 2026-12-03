@@ -1,11 +1,11 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/seahorse-logo-dark.svg">
-    <img src="assets/logo/seahorse-logo.svg" alt="seahorse" height="56">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/memory-logo-dark.svg">
+    <img src="assets/logo/memory-logo.svg" alt="memory" height="71">
   </picture>
 </h1>
 
-[![CI](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/seahorse/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [日本語](docs/README.ja.md)
+[![CI](https://github.com/wwwyo/memory/actions/workflows/ci.yml/badge.svg)](https://github.com/wwwyo/memory/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) · [日本語](docs/README.ja.md)
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
@@ -23,13 +23,13 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 
 ## The memory folder
 
-`~/.seahorse` by default (set `SEAHORSE_DIR` or pass `--dir <path>` to move it). The folder is readable by you only, and every file in it too.
+`~/.memory` by default (set `MEMORY_DIR` or pass `--dir <path>` to move it). The folder is readable by you only, and every file in it too.
 
 | Path | What it holds | Who writes it |
 | --- | --- | --- |
 | `MEMORY.md` | What your AIs should always know about you, the most important points and a table of contents, at most 8,000 characters. The one note always in context: an MCP resource to load at the start of each conversation, read before searching. | Rewritten when it dreams; your AI may `edit` it |
 | `facts/*.md` | One fact per file: `about` tags, date, sources, `S`, `D`, last used, then the fact. | Dreaming only |
-| `log/<day>.jsonl` | The raw log: conversation, every tool call, every read of a resource and every session a client starts, one JSON line each. Append-only. | seahorse and `seahorse log` |
+| `log/<day>.jsonl` | The raw log: conversation, every tool call, every read of a resource and every session a client starts, one JSON line each. Append-only. | `memory` and `memory log` |
 | `night.json` | The last day dreaming has turned into facts, and when. | Dreaming |
 
 A folder from an earlier version that still has `USER.md` gets its text moved into `MEMORY.md` on start (under "About the owner (from USER.md)"), and Git keeps the old file.
@@ -53,8 +53,8 @@ The owner waters the tomatoes every morning.
 You need Node 22.18 or later, Bun to install the packages (the repository pins Node 26 and Bun with mise) and Git. Nothing is built; Node runs the TypeScript directly.
 
 ```bash
-git clone https://github.com/wwwyo/seahorse.git
-cd seahorse
+git clone https://github.com/wwwyo/memory.git
+cd memory
 bun install
 ```
 
@@ -65,47 +65,47 @@ Most MCP clients start a local server themselves. Give the client this command, 
 ```json
 {
   "mcpServers": {
-    "seahorse": {
+    "memory": {
       "command": "node",
-      "args": ["/absolute/path/to/seahorse/src/local/main.ts"]
+      "args": ["/absolute/path/to/memory/src/local/main.ts"]
     }
   }
 }
 ```
 
-Every client gets its own seahorse process, and all of them share the one folder, so what one AI keeps the others can find. Over stdio there is no token: only the client that started the process can talk to it.
+Every client gets its own `memory` process, and all of them share the one folder, so what one AI keeps the others can find. Over stdio there is no token: only the client that started the process can talk to it.
 
 ### Or as a Claude Code plugin
 
-[integrations/claude-code](integrations/claude-code) packages seahorse for Claude Code, with no clone and no install:
+[integrations/claude-code](integrations/claude-code) packages `memory` for Claude Code, with no clone and no install:
 
 ```
-/plugin marketplace add wwwyo/seahorse
-/plugin install seahorse@seahorse
+/plugin marketplace add wwwyo/memory
+/plugin install memory@memory
 ```
 
 It brings the MCP server (bundled into one file), hooks and a skill:
 
-- **Session start:** puts `MEMORY.md` in the conversation's context, and starts dreaming in the background when it is due: at least 24 hours since the last dream, at least 5 sessions since then, and no dream running. It dreams with Claude Code itself run headless (`claude -p`), signed in the way it already is, so it uses your own subscription: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, and it runs with no tools but the dream tools and none of your settings, plugins or hooks. Its messages go to a file next to the memory folder (`~/.seahorse-dream.log` by default).
+- **Session start:** puts `MEMORY.md` in the conversation's context, and starts dreaming in the background when it is due: at least 24 hours since the last dream, at least 5 sessions since then, and no dream running. It dreams with Claude Code itself run headless (`claude -p`), signed in the way it already is, so it uses your own subscription: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, and it runs with no tools but the dream tools and none of your settings, plugins or hooks. Its messages go to a file next to the memory folder (`~/.memory-dream.log` by default).
 - **Each prompt and each reply:** appended to the raw log, so dreaming can tell which facts a reply relied on.
-- **`/seahorse:dream`:** dream now, in the current session.
+- **`/memory:dream`:** dream now, in the current session.
 
-Settings come from the environment Claude Code runs in, all optional: `SEAHORSE_DIR` (the memory folder), `SEAHORSE_DREAM=off` (never dream in the background), `SEAHORSE_DREAM_HOURS` and `SEAHORSE_DREAM_SESSIONS` (when it is due), and `SEAHORSE_CLAUDE` (the `claude` command, as an absolute path if needed).
+Settings come from the environment Claude Code runs in, all optional: `MEMORY_DIR` (the memory folder), `MEMORY_DREAM=off` (never dream in the background), `MEMORY_DREAM_HOURS` and `MEMORY_DREAM_SESSIONS` (when it is due), and `MEMORY_CLAUDE` (the `claude` command, as an absolute path if needed).
 
 ### Or over HTTP on 127.0.0.1
 
 For a client that takes a URL instead of a command:
 
 ```bash
-export SEAHORSE_TOKEN=...          # you choose it, e.g. openssl rand -base64 32
+export MEMORY_TOKEN=...           # you choose it, e.g. openssl rand -base64 32
 bun run start:http                # http://127.0.0.1:8791/mcp (--port to change)
 ```
 
 ```json
-{ "url": "http://127.0.0.1:8791/mcp", "headers": { "Authorization": "Bearer <SEAHORSE_TOKEN>" } }
+{ "url": "http://127.0.0.1:8791/mcp", "headers": { "Authorization": "Bearer <MEMORY_TOKEN>" } }
 ```
 
-It listens on 127.0.0.1 only, and refuses any request without the token, with another host name, or sent from a web page (an `Origin` header). Without `SEAHORSE_TOKEN` it does not start.
+It listens on 127.0.0.1 only, and refuses any request without the token, with another host name, or sent from a web page (an `Origin` header). Without `MEMORY_TOKEN` it does not start.
 
 ### Add conversation to the raw log
 
@@ -113,21 +113,21 @@ The tools record their own calls. To give dreaming the conversation too, a clien
 
 ```bash
 echo '{"speaker":"owner","text":"I water the tomatoes every morning","client":"my-client"}' \
-  | node /absolute/path/to/seahorse/src/local/main.ts log
+  | node /absolute/path/to/memory/src/local/main.ts log
 ```
 
-Each line is appended as said, with the time; seahorse prints where it went (`log/<day>.jsonl#L<n>`). If any line is malformed, nothing is appended.
+Each line is appended as said, with the time; `memory` prints where it went (`log/<day>.jsonl#L<n>`). If any line is malformed, nothing is appended.
 
 ### Dream
 
-Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. seahorse defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through MCP:
+Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. `memory` defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through MCP:
 
 1. `dream_status` says when the memory last dreamed, how many sessions have started since (each MCP connection a client makes is one session), which past days are waiting, and whether another dream is running. Your client decides from this whether to dream now, for example once a day after enough use.
 2. `dream_begin` holds the dream and hands out the oldest waiting day: a token, the instructions, and the day's material (the raw log with the line references to cite, `MEMORY.md` and the facts).
-3. Your client's model judges the day and calls `dream_apply` with the token and its plan. seahorse checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
+3. Your client's model judges the day and calls `dream_apply` with the token and its plan. `memory` checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
 4. While days are waiting, it begins the next.
 
-`seahorse status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler). `seahorse notes` prints MEMORY.md, for a client that puts them in context before a conversation starts.
+`memory status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler). `memory notes` prints MEMORY.md, for a client that puts them in context before a conversation starts.
 
 The `dream` prompt gives a client's model these steps. Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
 
@@ -142,22 +142,22 @@ The `dream` prompt gives a client's model these steps. Only one dream runs at a 
 
 | Resource | What it holds |
 | --- | --- |
-| `seahorse:///MEMORY.md` | `MEMORY.md`, whole. |
+| `memory:///MEMORY.md` | `MEMORY.md`, whole. |
 
 | Prompt | What it holds |
 | --- | --- |
 | `dream` | The steps of dreaming, for your client's model. |
 
-A client that can load MCP resources into every conversation should load it; the server's instructions also ask the AI to read it with `read` when it is not there. Who your assistant is and how it behaves are your client's to keep, not the memory's, so seahorse has no persona file. How to use the memory comes with the server as its MCP instructions.
+A client that can load MCP resources into every conversation should load it; the server's instructions also ask the AI to read it with `read` when it is not there. Who your assistant is and how it behaves are your client's to keep, not the memory's, so `memory` has no persona file. How to use the memory comes with the server as its MCP instructions.
 
-seahorse does not depend on any one client; any MCP client works.
+`memory` does not depend on any one client; any MCP client works.
 
 ## Develop
 
 ```bash
 mise install
 bun install
-bun run start                   # stdio, against ~/.seahorse
+bun run start                   # stdio, against ~/.memory
 bun run check                   # Biome lint + format check; bun run format writes fixes
 bun run typecheck && bun run test
 bun run build:plugin            # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
@@ -171,7 +171,7 @@ A hosted version comes after the local one, built on the same Markdown memory. N
 
 | Secret | Where | Purpose |
 | --- | --- | --- |
-| `SEAHORSE_TOKEN` | Your shell, for local HTTP | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
+| `MEMORY_TOKEN` | Your shell, for local HTTP | Bearer token MCP clients send over HTTP. Unset means no HTTP access. Not used over stdio. |
 
 ## License
 
