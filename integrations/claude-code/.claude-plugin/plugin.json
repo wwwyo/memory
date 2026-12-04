@@ -1,6 +1,6 @@
 {
   "name": "memory",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A long-term memory shared by every AI you use, in Claude Code: the MCP server, hooks that keep the conversation in the raw log and load MEMORY.md, background dreaming, and a dream skill.",
   "author": { "name": "wwwyo" },
   "repository": "https://github.com/wwwyo/memory",

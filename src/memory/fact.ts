@@ -1,8 +1,9 @@
-// One fact is one Markdown file in facts/, flat, with no folders or kinds. Its head says what it is about,
+// One fact is one Markdown file in facts/, flat, with no folders. Its head says what kind of memory it is,
 // where it came from and how strongly it is held; its body keeps the words in the language they were said in.
+// There are no tags: names are in the text, and rg finds them there.
 //
 //   ---
-//   about: [owner, garden]
+//   kind: semantic
 //   date: 2026-12-02
 //   source: [log/2026-12-02.jsonl#L14]
 //   S: 3.7145
@@ -15,11 +16,23 @@
 
 import { retrievability, type Strength } from './fsrs.ts';
 
+/**
+ * The three kinds of memory, and the only values `kind` may take.
+ * - semantic: what is true of the owner and the people, projects, decisions and likes around them, whenever it was
+ *   learned. Changed by overwriting. Facts about the owner themselves are semantic too.
+ * - episodic: something that happened on a day. Episodes pile up; once they settle into something lasting, dreaming
+ *   folds them into a semantic fact.
+ * - procedural: how something is done.
+ */
+export const KINDS = ['semantic', 'episodic', 'procedural'] as const;
+export type Kind = (typeof KINDS)[number];
+export const isKind = (value: unknown): value is Kind => (KINDS as readonly unknown[]).includes(value);
+
 export interface Fact extends Strength {
   /** File name inside facts/, e.g. "2026-12-02-tomatoes.md". */
   name: string;
-  /** Cross-cutting tags: the people and projects it is about. */
-  about: string[];
+  /** Which of the three kinds of memory it is. */
+  kind: Kind;
   /** The day it was first written (YYYY-MM-DD). */
   date: string;
   /** Where it came from, usually raw log lines such as "log/2026-12-02.jsonl#L14". */
@@ -44,9 +57,11 @@ export function parseFact(name: string, raw: string): Fact {
   const date = head.get('date') ?? '';
   const s = Number(head.get('S'));
   const d = Number(head.get('D'));
+  const kind = head.get('kind');
   return {
     name,
-    about: list(head.get('about')),
+    // A fact from before kinds, or one written by hand without a valid kind, counts as semantic.
+    kind: isKind(kind) ? kind : 'semantic',
     date,
     source: list(head.get('source')),
     // A hand-written fact without numbers counts as new: S of a first Good, middling difficulty.
@@ -60,7 +75,7 @@ export function parseFact(name: string, raw: string): Fact {
 export function formatFact(fact: Fact): string {
   return [
     '---',
-    `about: [${fact.about.join(', ')}]`,
+    `kind: ${fact.kind}`,
     `date: ${fact.date}`,
     `source: [${fact.source.join(', ')}]`,
     `S: ${round(fact.s)}`,
@@ -83,6 +98,25 @@ export function daysBetween(from: string, to: string): number {
   const b = Date.parse(`${to}T00:00:00Z`);
   if (Number.isNaN(a) || Number.isNaN(b)) return 0;
   return Math.max(0, Math.round((b - a) / DAY_MS));
+}
+
+/**
+ * A fact file's text in today's head: no `about` line, and a valid `kind` (semantic when it had none or an unknown
+ * one, put first). Every other line is kept as it was. Undefined when there is nothing to change.
+ */
+export function upgradeFact(raw: string): string | undefined {
+  const match = /^---(\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$)[\s\S]*)$/.exec(raw);
+  if (!match) return undefined;
+  const [, eol = '\n', head = '', rest = ''] = match;
+  const key = (line: string) => (line.includes(':') ? line.slice(0, line.indexOf(':')).trim() : '');
+  const value = (line: string) => line.slice(line.indexOf(':') + 1).trim();
+  const lines = head.split(/\r?\n/);
+  const kinds = lines.filter((line) => key(line) === 'kind');
+  const valid = kinds.length === 1 && isKind(value(kinds[0] ?? ''));
+  const hasAbout = lines.some((line) => key(line) === 'about');
+  if (valid && !hasAbout) return undefined;
+  const kept = lines.filter((line) => key(line) !== 'about' && (valid || key(line) !== 'kind'));
+  return `---${eol}${[...(valid ? [] : ['kind: semantic']), ...kept].join(eol)}${rest}`;
 }
 
 /** The owner's calendar day for a moment, in this machine's time zone. */

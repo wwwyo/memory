@@ -26,7 +26,7 @@ function memoryAt(day: string, git = false) {
 const fact = (name: string, text: string, s: number, lastUsed: string) =>
   formatFact({
     name,
-    about: ['owner'],
+    kind: 'semantic',
     date: '2026-11-01',
     source: ['log/2026-11-01.jsonl#L1'],
     s,
@@ -52,7 +52,7 @@ test('Good grows stability, Again shrinks it, Easy starts higher than Good', () 
 test('a fact file reads back as it was written', () => {
   const text = fact('cat.md', '猫の名前はモチ', 3.7145, '2026-11-02');
   const parsed = parseFact('cat.md', text);
-  expect(parsed).toMatchObject({ about: ['owner'], source: ['log/2026-11-01.jsonl#L1'], lastUsed: '2026-11-02' });
+  expect(parsed).toMatchObject({ kind: 'semantic', source: ['log/2026-11-01.jsonl#L1'], lastUsed: '2026-11-02' });
   expect(parsed.text).toBe('猫の名前はモチ');
   expect(formatFact(parsed)).toBe(text);
 });
@@ -152,8 +152,8 @@ test('a night grades used facts Good, overwrites corrected ones as Again and add
     used: ['cat.md'],
     overwrite: [{ name: 'car.md', text: '車は青に変えた', source: ['log/2026-12-02.jsonl#L3'] }],
     add: [
-      { text: '12/05 は歯医者', source: ['log/2026-12-02.jsonl#L5'], keep: true },
-      { text: 'トマトに毎朝水をやる', about: ['garden'], source: ['log/2026-12-02.jsonl#L7'] },
+      { text: '12/05 は歯医者', kind: 'episodic', source: ['log/2026-12-02.jsonl#L5'], keep: true },
+      { text: 'トマトに毎朝水をやる', kind: 'procedural', source: ['log/2026-12-02.jsonl#L7'] },
     ],
     memory: '# MEMORY\n\n- 歯医者は 12/05\n',
   });
@@ -165,6 +165,9 @@ test('a night grades used facts Good, overwrites corrected ones as Again and add
   expect(byName.get('car.md')?.s).toBeLessThan(4);
   expect(byName.get('car.md')?.source).toEqual(['log/2026-11-01.jsonl#L1', 'log/2026-12-02.jsonl#L3']);
   expect(byName.get('idle.md')).toMatchObject({ s: 4, lastUsed: '2026-11-28' });
+  expect(byName.get('car.md')?.kind).toBe('semantic');
+  expect(byName.get('2026-12-02-001.md')?.kind).toBe('episodic');
+  expect(byName.get('2026-12-02-002.md')?.kind).toBe('procedural');
   expect(byName.get('2026-12-02-001.md')?.s).toBeGreaterThan(byName.get('2026-12-02-002.md')?.s ?? 0);
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe('# MEMORY\n\n- 歯医者は 12/05\n');
 });
@@ -174,7 +177,7 @@ test('a bad plan changes nothing', () => {
   memory.write('facts/cat.md', fact('cat.md', '猫の名前はモチ', 4, '2026-11-28'));
   expect(() => applyNight(memory, { used: ['cat.md', 'missing.md'] })).toThrow('no such fact');
   expect(() => applyNight(memory, { memory: 'あ'.repeat(8_001) })).toThrow('at most 8000');
-  const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
+  const add = { text: 'x', kind: 'semantic' as const, source: ['log/2026-12-02.jsonl#L1'] };
   expect(() =>
     applyNight(memory, {
       add: [
@@ -183,7 +186,12 @@ test('a bad plan changes nothing', () => {
       ],
     }),
   ).toThrow('a.md');
-  expect(() => applyNight(memory, { add: [add, { ...add, about: ['a, b'] }] })).toThrow('not a tag');
+  expect(() => applyNight(memory, { add: [add, { ...add, source: ['a, b'] }] })).toThrow('not a source');
+  // Only the three kinds: "self" and the like refuse the whole plan.
+  expect(() => applyNight(memory, { add: [add, { ...add, kind: 'self' as 'semantic' }] })).toThrow('not a kind');
+  expect(() =>
+    applyNight(memory, { overwrite: [{ name: 'cat.md', text: 'a', kind: 'person' as 'semantic' }] }),
+  ).toThrow('not a kind');
   expect(() =>
     applyNight(memory, {
       overwrite: [
@@ -259,4 +267,66 @@ test('a plan and an edit count the limit the same way, without the final line br
   expect(Plan.safeParse({ user: 'x' }).success).toBe(false);
   applyNight(memory, { memory: 'あ'.repeat(8_000) });
   expect(noteLength(memory.note('MEMORY.md'))).toBe(8_000);
+});
+
+test('facts from before kinds lose their about tags and become semantic on start; Git keeps them as they were', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  new Memory(dir, { git: true });
+  const old = [
+    '---',
+    'about: [owner, garden]',
+    'date: 2026-12-01',
+    'source: [log/2026-12-01.jsonl#L1]',
+    'S: 3.7145',
+    'D: 5',
+    'last_used: 2026-12-01',
+    '---',
+    'トマトに毎朝水をやる',
+    '',
+  ].join('\n');
+  const current = '---\ndate: 2026-12-01\nkind: procedural\nsource: []\n---\n朝は珈琲\n';
+  writeFileSync(join(dir, 'facts/tomatoes.md'), old);
+  writeFileSync(join(dir, 'facts/self.md'), '---\nkind: self\ndate: 2026-12-01\n---\n名前は唯登\n');
+  writeFileSync(join(dir, 'facts/coffee.md'), current);
+  writeFileSync(join(dir, 'facts/plain.md'), 'ただのメモ\n');
+
+  const memory = new Memory(dir, { git: true });
+  expect(readFileSync(join(dir, 'facts/tomatoes.md'), 'utf8')).toBe(
+    old.replace('about: [owner, garden]', 'kind: semantic'),
+  );
+  // "self" is not a kind: facts about the owner are semantic.
+  expect(readFileSync(join(dir, 'facts/self.md'), 'utf8')).toBe(
+    '---\nkind: semantic\ndate: 2026-12-01\n---\n名前は唯登\n',
+  );
+  // A fact already with a kind and no tags, and one written with no head, are left as they are.
+  expect(readFileSync(join(dir, 'facts/coffee.md'), 'utf8')).toBe(current);
+  expect(readFileSync(join(dir, 'facts/plain.md'), 'utf8')).toBe('ただのメモ\n');
+  expect(memory.facts().map((f) => [f.name, f.kind])).toEqual(
+    expect.arrayContaining([
+      ['tomatoes.md', 'semantic'],
+      ['coffee.md', 'procedural'],
+      ['plain.md', 'semantic'],
+    ]),
+  );
+  expect(execFileSync('git', ['show', 'HEAD~1:facts/tomatoes.md'], { cwd: dir, encoding: 'utf8' })).toBe(old);
+  expect(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
+    'memory: give every fact a kind and drop about tags\n',
+  );
+
+  // Nothing is left to change, so a second start writes and commits nothing.
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' });
+  new Memory(dir, { git: true });
+  expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' })).toBe(head);
+});
+
+test('the plan takes only the three kinds, and no about tags', () => {
+  const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
+  for (const kind of ['semantic', 'episodic', 'procedural']) {
+    expect(Plan.safeParse({ add: [{ ...add, kind }] }).success).toBe(true);
+  }
+  expect(Plan.safeParse({ add: [{ ...add, kind: 'self' }] }).success).toBe(false);
+  expect(Plan.safeParse({ add: [add] }).success).toBe(false);
+  expect(Plan.safeParse({ add: [{ ...add, kind: 'semantic', about: ['owner'] }] }).success).toBe(false);
+  expect(Plan.safeParse({ overwrite: [{ name: 'a.md', text: 'x', kind: 'person' }] }).success).toBe(false);
 });

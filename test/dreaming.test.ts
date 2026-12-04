@@ -62,7 +62,7 @@ test('dream: each past day once, oldest first, judged by the client; today waits
 
   const done = applyDream(memory, first.token, {
     add: [
-      { text: 'The owner waters the tomatoes every morning.', about: ['owner'], source: ['log/2026-12-01.jsonl#L1'] },
+      { text: 'The owner waters the tomatoes every morning.', kind: 'procedural', source: ['log/2026-12-01.jsonl#L1'] },
     ],
   });
   expect(done).toMatchObject({ day: '2026-12-01', added: ['2026-12-01-001.md'], days_waiting: ['2026-12-02'] });
@@ -81,7 +81,7 @@ test('dream: each past day once, oldest first, judged by the client; today waits
         source: ['log/2026-12-02.jsonl#L1'],
       },
     ],
-    add: [{ text: "The owner's sister is Aya.", about: ['Aya'], source: ['log/2026-12-02.jsonl#L2'], keep: true }],
+    add: [{ text: "The owner's sister is Aya.", kind: 'semantic', source: ['log/2026-12-02.jsonl#L2'], keep: true }],
     memory: '# MEMORY\n\nSister: Aya.',
   });
 
@@ -101,8 +101,9 @@ test('dream: a refused plan changes nothing and the dream stays held until the c
   const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['hello'] });
   const { token } = beginDream(memory);
   for (const plan of [
-    { add: [{ text: 'made up', source: ['log/2026-12-02.jsonl#L9'] }] },
-    { add: [{ text: 'made up', source: ['log/2026-12-01.jsonl#L1'] }] },
+    { add: [{ text: 'made up', kind: 'semantic' as const, source: ['log/2026-12-02.jsonl#L9'] }] },
+    { add: [{ text: 'made up', kind: 'semantic' as const, source: ['log/2026-12-01.jsonl#L1'] }] },
+    { add: [{ text: 'hello', kind: 'self' as 'semantic', source: ['log/2026-12-02.jsonl#L1'] }] },
     { used: ['no-such-fact.md'] },
   ]) {
     expect(() => applyDream(memory, token, plan)).toThrow();
@@ -192,13 +193,22 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
   // A plan of the wrong shape is refused before memory reads it.
   const wrong = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { delete: ['all'] } } });
   expect(wrong.isError).toBe(true);
+  // A kind outside the three, or tags, are refused the same way.
+  const tea = { text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] };
+  for (const add of [{ ...tea, kind: 'self' }, { ...tea }, { ...tea, kind: 'semantic', about: ['owner'] }]) {
+    const refused = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { add: [add] } } });
+    expect(refused.isError).toBe(true);
+  }
+  expect(readdirSync(join(dir, 'facts'))).toEqual([]);
   const applied = await client.callTool({
     name: 'dream_apply',
-    arguments: { token, plan: { add: [{ text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] }] } },
+    arguments: { token, plan: { add: [{ ...tea, kind: 'semantic' }] } },
   });
   expect(text(applied)).toContain('dreamed 2020-01-01: 1 added');
   expect(text(applied)).toContain('no day is waiting');
-  expect(readFileSync(join(dir, 'facts/2020-01-01-001.md'), 'utf8')).toContain('The owner likes tea.');
+  expect(readFileSync(join(dir, 'facts/2020-01-01-001.md'), 'utf8')).toMatch(
+    /^---\nkind: semantic\n[\s\S]*The owner likes tea\./,
+  );
 
   // A read past the end of a fact reads nothing, so it is not counted as reading the fact.
   await client.callTool({ name: 'read', arguments: { path: './facts/2020-01-01-001.md', offset: 99 } });
@@ -223,7 +233,7 @@ test('use: a search is not a use, a read is a weak one (Hard), a reply relying o
       name,
       s: 5,
       d: 5,
-      about: [],
+      kind: 'semantic',
       date: '2026-11-01',
       source: [],
       lastUsed: '2026-11-01',
@@ -255,7 +265,7 @@ test('dream: a plan that fails while writing puts back what it wrote, and the sa
   const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['my sister is Aya'] });
   const { token } = beginDream(memory);
   const plan = {
-    add: [{ text: "The owner's sister is Aya.", source: ['log/2026-12-02.jsonl#L1'] }],
+    add: [{ text: "The owner's sister is Aya.", kind: 'semantic' as const, source: ['log/2026-12-02.jsonl#L1'] }],
     memory: '# MEMORY\n\nSister: Aya.',
   };
   const write = memory.write.bind(memory);
@@ -272,4 +282,45 @@ test('dream: a plan that fails while writing puts back what it wrote, and the sa
   expect(applyDream(memory, token, plan).added).toEqual(['2026-12-02-001.md']);
   expect(readdirSync(join(dir, 'facts'))).toEqual(['2026-12-02-001.md']);
   expect(readFileSync(join(dir, 'MEMORY.md'), 'utf8')).toBe('# MEMORY\n\nSister: Aya.\n');
+});
+
+test('dream: episodes fold into one semantic fact that cites their sources; the episodes stay', () => {
+  const { dir, memory } = memoryWithLog('2026-12-04', {
+    '2026-12-01': ['ran 5km this morning'],
+    '2026-12-02': ['ran again before work'],
+    '2026-12-03': ['I run every morning now'],
+  });
+  const episode = (token: string, day: string) =>
+    applyDream(memory, token, {
+      add: [{ text: `ran on ${day}`, kind: 'episodic', source: [`log/${day}.jsonl#L1`] }],
+    });
+  episode(beginDream(memory).token, '2026-12-01');
+  episode(beginDream(memory).token, '2026-12-02');
+
+  const third = beginDream(memory);
+  expect(third.material).toContain('kind: episodic, date: 2026-12-01');
+  // The instructions keep general knowledge out and fold episodes into semantic facts.
+  expect(third.instructions).toContain('general knowledge');
+  expect(third.instructions).toContain('fold');
+  // A source that is neither this day's line nor a fact's source is still refused.
+  expect(() =>
+    applyDream(memory, third.token, {
+      add: [{ text: 'made up', kind: 'semantic', source: ['log/2026-11-30.jsonl#L1'] }],
+    }),
+  ).toThrow('not a line of 2026-12-03');
+  applyDream(memory, third.token, {
+    add: [
+      {
+        text: 'The owner runs every morning.',
+        kind: 'semantic',
+        source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1', 'log/2026-12-03.jsonl#L1'],
+      },
+    ],
+  });
+  const facts = readdirSync(join(dir, 'facts')).sort();
+  expect(facts).toEqual(['2026-12-01-001.md', '2026-12-02-001.md', '2026-12-03-001.md']);
+  expect(parseFact('x.md', readFileSync(join(dir, 'facts/2026-12-03-001.md'), 'utf8'))).toMatchObject({
+    kind: 'semantic',
+    source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1', 'log/2026-12-03.jsonl#L1'],
+  });
 });
