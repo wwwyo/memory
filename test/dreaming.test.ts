@@ -302,12 +302,14 @@ test('dream: episodes fold into one semantic fact that cites their sources; the 
   // The instructions keep general knowledge out and fold episodes into semantic facts.
   expect(third.instructions).toContain('general knowledge');
   expect(third.instructions).toContain('fold');
-  // A source that is neither this day's line nor a fact's source is still refused.
+  // A source that is neither this day's line nor an episode's source is still refused.
   expect(() =>
     applyDream(memory, third.token, {
       add: [{ text: 'made up', kind: 'semantic', source: ['log/2026-11-30.jsonl#L1'] }],
     }),
   ).toThrow('not a line of 2026-12-03');
+  // The instructions no longer offer to overwrite an episode when folding.
+  expect(third.instructions).toContain('Do not overwrite the episodes themselves');
   applyDream(memory, third.token, {
     add: [
       {
@@ -323,4 +325,32 @@ test('dream: episodes fold into one semantic fact that cites their sources; the 
     kind: 'semantic',
     source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1', 'log/2026-12-03.jsonl#L1'],
   });
+});
+
+test('dream: only episodes lend their sources; an overwrite may keep its own fact sources', () => {
+  const { memory } = memoryWithLog('2026-12-03', {
+    '2026-12-01': ['my sister is Aya'],
+    '2026-12-02': ['Aya moved to Osaka'],
+  });
+  applyDream(memory, beginDream(memory).token, {
+    add: [{ text: 'Sister: Aya.', kind: 'semantic', source: ['log/2026-12-01.jsonl#L1'] }],
+  });
+  const second = beginDream(memory);
+  const name = memory.facts()[0]?.name ?? '';
+  // A semantic fact's source is not this day's line, and no episode cites it.
+  expect(() =>
+    applyDream(memory, second.token, {
+      add: [{ text: 'copied', kind: 'semantic', source: ['log/2026-12-01.jsonl#L1'] }],
+    }),
+  ).toThrow('not a line of 2026-12-02 or a source of an episode');
+  applyDream(memory, second.token, {
+    overwrite: [
+      {
+        name,
+        text: 'Sister: Aya, who lives in Osaka.',
+        source: ['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1'],
+      },
+    ],
+  });
+  expect(memory.facts()[0]?.source).toEqual(['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1']);
 });

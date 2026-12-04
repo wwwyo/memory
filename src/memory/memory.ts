@@ -124,14 +124,15 @@ export class Memory {
   }
 
   /**
-   * A folder from an earlier version has facts with `about` tags and no `kind`. Their tags are dropped (names are
-   * in the text, where rg finds them) and they become semantic, the kind of a lasting fact; every other line stays
-   * as it was. Git keeps them as they were before, and safe to run again after a stop half way.
+   * A folder from an earlier version has facts with `about` tags and no `kind`. Their tags are dropped (a name the
+   * text does not mention is added to the text, where rg finds it) and they become semantic, the kind of a lasting
+   * fact; every other line stays as it was. Git records them as they were first: if it cannot, they wait for the
+   * next start. Safe to run again after a stop half way.
    */
   private upgradeOldFacts(): void {
     const old = this.oldFacts();
     if (old.length === 0) return; // another process upgraded them first
-    this.commit('memory: keep facts before giving them a kind', ['facts']);
+    if (!this.commit('memory: keep facts before giving them a kind', ['facts'])) return;
     this.writeAll(old);
     this.commit('memory: give every fact a kind and drop about tags', ['facts']);
   }
@@ -357,17 +358,22 @@ export class Memory {
     this.write(`facts/${fact.name}`, formatFact(fact));
   }
 
-  /** Commit the given paths (or everything) to the memory's Git history. History is best effort. */
-  commit(message: string, paths?: string[]): void {
-    if (!this.git) return;
+  /**
+   * Commit the given paths (or everything) to the memory's Git history. History is best effort: false only when Git
+   * is kept and the commit failed.
+   */
+  commit(message: string, paths?: string[]): boolean {
+    if (!this.git) return true;
     try {
       // .night is a running dream's lock, never part of the memory.
       runGit(this.dir, ['add', '-A', '--', ...(paths ?? ['.', ':(exclude).night*'])]);
       const staged = runGit(this.dir, ['diff', '--cached', '--name-only']);
-      if (staged.trim() === '' && paths) return;
+      if (staged.trim() === '' && paths) return true;
       runGit(this.dir, ['commit', '-q', '--allow-empty', '-m', message]);
+      return true;
     } catch (error) {
       console.error(`memory: could not record "${message}" in Git: ${(error as Error).message}`);
+      return false;
     }
   }
 }

@@ -102,21 +102,27 @@ export function daysBetween(from: string, to: string): number {
 
 /**
  * A fact file's text in today's head: no `about` line, and a valid `kind` (semantic when it had none or an unknown
- * one, put first). Every other line is kept as it was. Undefined when there is nothing to change.
+ * one, put first). Every other line is kept as it was. A name the `about` tags held that the text does not mention
+ * is added at the end of the text, so a search still finds the fact by it. Undefined when there is nothing to change.
  */
 export function upgradeFact(raw: string): string | undefined {
-  const match = /^---(\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$)[\s\S]*)$/.exec(raw);
+  const match = /^---(\r?\n)([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(raw);
   if (!match) return undefined;
-  const [, eol = '\n', head = '', rest = ''] = match;
+  const [, eol = '\n', head = '', body = ''] = match;
   const key = (line: string) => (line.includes(':') ? line.slice(0, line.indexOf(':')).trim() : '');
   const value = (line: string) => line.slice(line.indexOf(':') + 1).trim();
   const lines = head.split(/\r?\n/);
   const kinds = lines.filter((line) => key(line) === 'kind');
   const valid = kinds.length === 1 && isKind(value(kinds[0] ?? ''));
-  const hasAbout = lines.some((line) => key(line) === 'about');
-  if (valid && !hasAbout) return undefined;
+  const abouts = lines.filter((line) => key(line) === 'about');
+  if (valid && abouts.length === 0) return undefined;
   const kept = lines.filter((line) => key(line) !== 'about' && (valid || key(line) !== 'kind'));
-  return `---${eol}${[...(valid ? [] : ['kind: semantic']), ...kept].join(eol)}${rest}`;
+  const lower = body.toLowerCase();
+  const unnamed = [...new Set(abouts.flatMap((line) => list(value(line))))].filter(
+    (name) => !lower.includes(name.toLowerCase()),
+  );
+  const text = unnamed.length ? `${body.replace(/\s+$/, '')}${eol}${eol}About: ${unnamed.join(', ')}${eol}` : body;
+  return `---${eol}${[...(valid ? [] : ['kind: semantic']), ...kept].join(eol)}${eol}---${eol}${text}`;
 }
 
 /** The owner's calendar day for a moment, in this machine's time zone. */

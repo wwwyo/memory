@@ -34,7 +34,7 @@ One long-term memory for every AI you use. Tell one assistant something once, an
 | `log/<day>.jsonl` | The raw log: conversation, every tool call, every read of a resource and every session a client starts, one JSON line each. Append-only. | `memory` and `memory log` |
 | `night.json` | The last day dreaming has turned into facts, and when. | Dreaming |
 
-A folder from an earlier version that still has `USER.md` gets its text moved into `MEMORY.md` on start (under "About the owner (from USER.md)"), and Git keeps the old file. Facts from before kinds lose their `about` tags and become `semantic` on start, every other line as it was; Git keeps them as they were.
+A folder from an earlier version that still has `USER.md` gets its text moved into `MEMORY.md` on start (under "About the owner (from USER.md)"), and Git keeps the old file. Facts from before kinds lose their `about` tags and become `semantic` on start, every other line as it was; a tagged name the text does not mention is added to the text, so search still finds it, and Git keeps them as they were (if Git cannot, they wait for the next start).
 
 A fact file:
 

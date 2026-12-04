@@ -269,7 +269,7 @@ test('a plan and an edit count the limit the same way, without the final line br
   expect(noteLength(memory.note('MEMORY.md'))).toBe(8_000);
 });
 
-test('facts from before kinds lose their about tags and become semantic on start; Git keeps them as they were', () => {
+test('facts from before kinds lose their about tags and become semantic on start; names stay findable; Git keeps them', () => {
   const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   new Memory(dir, { git: true });
@@ -288,12 +288,18 @@ test('facts from before kinds lose their about tags and become semantic on start
   const current = '---\ndate: 2026-12-01\nkind: procedural\nsource: []\n---\n朝は珈琲\n';
   writeFileSync(join(dir, 'facts/tomatoes.md'), old);
   writeFileSync(join(dir, 'facts/self.md'), '---\nkind: self\ndate: 2026-12-01\n---\n名前は唯登\n');
+  writeFileSync(join(dir, 'facts/aya.md'), '---\nabout: [Aya]\ndate: 2026-12-01\n---\nSister: aya.\n');
   writeFileSync(join(dir, 'facts/coffee.md'), current);
   writeFileSync(join(dir, 'facts/plain.md'), 'ただのメモ\n');
 
   const memory = new Memory(dir, { git: true });
+  // A name the tags held and the text does not mention moves into the text, where rg finds it.
   expect(readFileSync(join(dir, 'facts/tomatoes.md'), 'utf8')).toBe(
-    old.replace('about: [owner, garden]', 'kind: semantic'),
+    `${old.replace('about: [owner, garden]', 'kind: semantic')}\nAbout: owner, garden\n`,
+  );
+  // A name the text already mentions is not repeated.
+  expect(readFileSync(join(dir, 'facts/aya.md'), 'utf8')).toBe(
+    '---\nkind: semantic\ndate: 2026-12-01\n---\nSister: aya.\n',
   );
   // "self" is not a kind: facts about the owner are semantic.
   expect(readFileSync(join(dir, 'facts/self.md'), 'utf8')).toBe(

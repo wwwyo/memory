@@ -183,7 +183,7 @@ export function buildServer(memory: Memory): McpServer {
     {
       title: 'Apply the plan for the day',
       description:
-        'Apply your plan for the day dream_begin gave you. The memory checks the whole plan (shape, fact names, that every source is a line of that day) before writing anything; a refused plan changes nothing and the dream stays yours to fix and apply again. On success the dream ends; say whether days are still waiting.',
+        'Apply your plan for the day dream_begin gave you. The memory checks the whole plan (shape, fact names, that every source is a line of that day or of an episode being folded, and that every kind is one of the three) before writing anything; a refused plan changes nothing and the dream stays yours to fix and apply again. On success the dream ends; say whether days are still waiting.',
       inputSchema: {
         token: z.string().max(100).describe('The token dream_begin gave.'),
         plan: Plan.describe('The plan, as the instructions describe. {} when nothing should change.'),

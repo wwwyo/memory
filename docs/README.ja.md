@@ -36,7 +36,7 @@
 | `log/<日付>.jsonl` | 生ログ。会話、ツールの呼び出し、resource の読み込み、クライアントが始めたセッションを 1 件 1 行の JSON で。追記だけ。 | `memory` と `memory log` |
 | `night.json` | dreaming が事実にし終えた最後の日と、その時刻。 | dreaming |
 
-前の版のフォルダに `USER.md` が残っていれば、起動時にその中身を `MEMORY.md`（「About the owner (from USER.md)」の見出しの下）へ移す。元のファイルは Git に残る。種類ができる前の事実は、起動時に `about` タグを外して `semantic` にする。ほかの行はそのまま。元の形は Git に残る。
+前の版のフォルダに `USER.md` が残っていれば、起動時にその中身を `MEMORY.md`（「About the owner (from USER.md)」の見出しの下）へ移す。元のファイルは Git に残る。種類ができる前の事実は、起動時に `about` タグを外して `semantic` にする。ほかの行はそのまま。本文に出てこないタグの名前は本文に足すので、検索で見つかる。元の形は Git に残る（Git に残せないときは次の起動まで待つ）。
 
 事実のファイル:
 
