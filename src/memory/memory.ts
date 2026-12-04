@@ -77,6 +77,8 @@ export class Memory {
   readonly dir: string;
   readonly now: () => Date;
   private git: boolean;
+  /** Git was wanted but its history could not be started, so old facts are not rewritten without a record. */
+  private historyFailed = false;
 
   constructor(dir: string, options: MemoryOptions = {}) {
     this.dir = dir;
@@ -103,6 +105,7 @@ export class Memory {
           console.error(`memory: could not start the memory's Git history: ${(error as Error).message}`);
           // Without its own .git, Git would commit into a repository above the folder.
           this.git = false;
+          this.historyFailed = true;
           return;
         }
         this.commit('memory: start the memory');
@@ -132,6 +135,7 @@ export class Memory {
   private upgradeOldFacts(): void {
     const old = this.oldFacts();
     if (old.length === 0) return; // another process upgraded them first
+    if (this.historyFailed) return;
     if (!this.commit('memory: keep facts before giving them a kind', ['facts'])) return;
     this.writeAll(old);
     this.commit('memory: give every fact a kind and drop about tags', ['facts']);

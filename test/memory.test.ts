@@ -326,6 +326,25 @@ test('facts from before kinds lose their about tags and become semantic on start
   expect(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' })).toBe(head);
 });
 
+test('facts from before kinds are left as they were when Git cannot start the history', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'facts'));
+  const old = '---\nabout: [Aya]\ndate: 2026-12-01\n---\nHer birthday is June 2.\n';
+  writeFileSync(join(dir, 'facts/aya.md'), old);
+  writeFileSync(join(dir, 'blocked'), '');
+  // git itself runs, but git init cannot make its folder under a plain file.
+  const before = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(dir, 'blocked', 'git');
+  try {
+    new Memory(dir, { git: true });
+  } finally {
+    if (before === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before;
+  }
+  expect(readFileSync(join(dir, 'facts/aya.md'), 'utf8')).toBe(old);
+});
+
 test('the plan takes only the three kinds, and no about tags', () => {
   const add = { text: 'x', source: ['log/2026-12-02.jsonl#L1'] };
   for (const kind of ['semantic', 'episodic', 'procedural']) {

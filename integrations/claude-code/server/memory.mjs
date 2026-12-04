@@ -29111,6 +29111,8 @@ var Memory = class {
   dir;
   now;
   git;
+  /** Git was wanted but its history could not be started, so old facts are not rewritten without a record. */
+  historyFailed = false;
   constructor(dir, options = {}) {
     this.dir = dir;
     this.now = options.now ?? (() => /* @__PURE__ */ new Date());
@@ -29133,6 +29135,7 @@ var Memory = class {
         } catch (error62) {
           console.error(`memory: could not start the memory's Git history: ${error62.message}`);
           this.git = false;
+          this.historyFailed = true;
           return;
         }
         this.commit("memory: start the memory");
@@ -29157,6 +29160,7 @@ var Memory = class {
   upgradeOldFacts() {
     const old = this.oldFacts();
     if (old.length === 0) return;
+    if (this.historyFailed) return;
     if (!this.commit("memory: keep facts before giving them a kind", ["facts"])) return;
     this.writeAll(old);
     this.commit("memory: give every fact a kind and drop about tags", ["facts"]);
