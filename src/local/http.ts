@@ -42,7 +42,7 @@ export async function startHttp({ port, token, memory }: LocalHttpOptions): Prom
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) {
-      console.error('seahorse: request failed', error);
+      console.error('memory: request failed', error);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
       res.end('internal error');
     }

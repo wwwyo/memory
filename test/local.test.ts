@@ -17,12 +17,12 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return join(dir, 'nested', 'memory');
 }
 
-/** One AI client mounting seahorse over stdio, the way a desktop client starts a local MCP server. */
+/** One AI client mounting memory over stdio, the way a desktop client starts a local MCP server. */
 async function stdioClient(dir: string, name: string): Promise<Client> {
   const client = new Client({ name, version: '0.0.0' });
   await client.connect(
@@ -62,13 +62,13 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
     'read',
     'rg',
   ]);
-  expect((await a.listResources()).resources.map((r) => r.uri)).toEqual(['seahorse:///MEMORY.md']);
-  expect(a.getInstructions()).toContain('seahorse:///MEMORY.md');
+  expect((await a.listResources()).resources.map((r) => r.uri)).toEqual(['memory:///MEMORY.md']);
+  expect(a.getInstructions()).toContain('memory:///MEMORY.md');
 
   await a.callTool({ name: 'edit', arguments: { file: 'MEMORY.md', old_string: '', new_string: '- 猫の名前はモチ' } });
   expect(firstText(await b.callTool({ name: 'read', arguments: { path: 'MEMORY.md' } }))).toContain('猫の名前はモチ');
-  const resource = await b.readResource({ uri: 'seahorse:///MEMORY.md' });
-  expect(resource.contents[0]).toMatchObject({ uri: 'seahorse:///MEMORY.md', mimeType: 'text/markdown' });
+  const resource = await b.readResource({ uri: 'memory:///MEMORY.md' });
+  expect(resource.contents[0]).toMatchObject({ uri: 'memory:///MEMORY.md', mimeType: 'text/markdown' });
   expect((resource.contents[0] as { text: string }).text).toContain('- 猫の名前はモチ');
   expect(
     readdirSync(dir)
@@ -94,7 +94,7 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   const log = readFileSync(join(dir, 'log', `${new Memory(dir).today()}.jsonl`), 'utf8');
   expect(log).toContain('"tool":"rg"');
   expect(log).toContain('"files":["facts/cat.md"]');
-  expect(log).toContain('"tool":"resource","args":{"uri":"seahorse:///MEMORY.md"},"files":["MEMORY.md"]');
+  expect(log).toContain('"tool":"resource","args":{"uri":"memory:///MEMORY.md"},"files":["MEMORY.md"]');
   expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toContain('edit MEMORY.md');
 
   // Windows has no owner/group/other bits, so only POSIX can check the exact modes.
@@ -105,22 +105,22 @@ test('two clients on the same machine share one memory over stdio', { timeout: 2
   }
 });
 
-test('clients that start seahorse on a new folder at the same moment all get it, with one history', async () => {
+test('clients that start memory on a new folder at the same moment all get it, with one history', async () => {
   // A client may load every always-in-context resource at once, each through its own process.
   for (let round = 0; round < 3; round++) {
     const dir = tempDir();
     const clients = await Promise.all([0, 1, 2, 3].map((n) => stdioClient(dir, `client-${n}`)));
     for (const client of clients) {
-      const resource = await client.readResource({ uri: 'seahorse:///MEMORY.md' });
+      const resource = await client.readResource({ uri: 'memory:///MEMORY.md' });
       expect((resource.contents[0] as { text: string }).text).toContain('# MEMORY');
     }
     expect(execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' })).toBe(
-      'seahorse: start the memory\n',
+      'memory: start the memory\n',
     );
   }
 });
 
-test('seahorse log appends conversation to the raw log, all or nothing', () => {
+test('memory log appends conversation to the raw log, all or nothing', () => {
   const dir = tempDir();
   const run = (input: string) => spawnSync(process.execPath, [MAIN, 'log', '--dir', dir], { input, encoding: 'utf8' });
   const ok = run('{"speaker":"owner","text":"トマトに毎朝水をやる","client":"test"}\n');

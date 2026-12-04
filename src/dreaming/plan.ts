@@ -1,4 +1,4 @@
-// What a dreaming client is given and what it must answer. seahorse does not judge a day itself: the client's
+// What a dreaming client is given and what it must answer. The memory does not judge a day itself: the client's
 // own model reads the instructions and one day's material, and answers with a plan. The plan's shape is checked
 // by the dream_apply tool's schema, and checkSources makes sure every source is a line of that day's log (every
 // fact points back to the raw log) before applyNight touches anything.
@@ -44,7 +44,7 @@ The memory:
 - MEMORY.md: the one note every AI has in context from the start of each conversation, at most ${MEMORY_MAX_CHARS} characters: what to always know about the owner, the most important points, and a table of contents of what the memory holds. Keep it short; details belong in facts, which are searched.
 
 Your answer:
-- "used": names of existing facts that a reply in the day's conversation actually relied on, and that were not corrected. A fact that only came up in a search, or was read but not relied on, is not "used" (seahorse counts reads on its own).
+- "used": names of existing facts that a reply in the day's conversation actually relied on, and that were not corrected. A fact that only came up in a search, or was read but not relied on, is not "used" (the memory counts reads on its own).
 - "overwrite": existing facts the owner corrected, or that the day adds to: { name, text, about?, source? }. The new text replaces the old in full.
 - "add": new facts worth keeping beyond today: { text, about?, source, keep? }. One fact per item. Set keep to true when the owner asked for it to be remembered.
 - "memory": the whole new MEMORY.md, only if it should change. Fold in what was appended to it during the day (things the owner asked to keep become facts too), and keep it within the limit.

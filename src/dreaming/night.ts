@@ -145,7 +145,7 @@ function applyLocked(
   if (plan.memory !== undefined) writes.push(['MEMORY.md', withNewline(plan.memory)]);
   writes.push(...Object.entries(files));
   memory.writeAll(writes);
-  memory.commit(`seahorse: dreaming ${day}`);
+  memory.commit(`memory: dreaming ${day}`);
   return { graded, overwritten: overwritten.size, added };
 }
 

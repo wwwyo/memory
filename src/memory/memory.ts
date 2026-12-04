@@ -5,7 +5,7 @@
 //   facts/      one fact per Markdown file, flat (fact.ts)     written only by dreaming
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
 //
-// The rules seahorse keeps:
+// The rules the memory keeps:
 // 1. Keep everything. The raw log is append-only and nothing is ever deleted.
 // 2. Forgetting is overwriting. A corrected fact is rewritten in place; Git keeps what it said before.
 // 3. Strength comes from FSRS (fsrs.ts). Unused facts are kept and only sink in the ranking.
@@ -97,12 +97,12 @@ export class Memory {
         try {
           runGit(dir, ['init', '-q']);
         } catch (error) {
-          console.error(`seahorse: could not start the memory's Git history: ${(error as Error).message}`);
+          console.error(`memory: could not start the memory's Git history: ${(error as Error).message}`);
           // Without its own .git, Git would commit into a repository above the folder.
           this.git = false;
           return;
         }
-        this.commit('seahorse: start the memory');
+        this.commit('memory: start the memory');
       });
     }
     if (existsSync(join(dir, OLD_USER))) this.locked(() => this.moveOldUser());
@@ -117,7 +117,7 @@ export class Memory {
   private moveOldUser(): void {
     const path = join(this.dir, OLD_USER);
     if (!existsSync(path)) return; // another process moved it first
-    this.commit('seahorse: keep USER.md before moving it', [OLD_USER]);
+    this.commit('memory: keep USER.md before moving it', [OLD_USER]);
     const user = readFileSync(path, 'utf8');
     if (user !== OLD_USER_STARTER && user.trim() !== '') {
       const section = `## About the owner (from USER.md)\n\n${user.replace(/^# USER[ \t]*\r?\n/, '').trim()}\n`;
@@ -126,7 +126,7 @@ export class Memory {
     }
     rmSync(path);
     // Everything, not just the two paths: a USER.md that Git never had would make naming it fail.
-    this.commit('seahorse: move USER.md into MEMORY.md');
+    this.commit('memory: move USER.md into MEMORY.md');
   }
 
   today(): string {
@@ -243,7 +243,7 @@ export class Memory {
       );
     }
     this.write(file, after);
-    this.commit(`seahorse: edit ${file}`, [file]);
+    this.commit(`memory: edit ${file}`, [file]);
   }
 
   /** Append one event to today's raw log. Returns where it went, e.g. "log/2026-12-02.jsonl#L7". */
@@ -261,7 +261,7 @@ export class Memory {
   }
 
   /**
-   * Run one write at a time across every seahorse process on this folder: each client may start its own
+   * Run one write at a time across every memory process on this folder: each client may start its own
    * process, and an edit or a log line number must not be lost to another writing at the same moment.
    */
   locked<T>(run: () => T): T {
@@ -339,7 +339,7 @@ export class Memory {
       if (staged.trim() === '' && paths) return;
       runGit(this.dir, ['commit', '-q', '--allow-empty', '-m', message]);
     } catch (error) {
-      console.error(`seahorse: could not record "${message}" in Git: ${(error as Error).message}`);
+      console.error(`memory: could not record "${message}" in Git: ${(error as Error).message}`);
     }
   }
 }
@@ -368,7 +368,7 @@ function hasGit(): boolean {
     execFileSync('git', ['--version'], { stdio: 'ignore' });
     return true;
   } catch {
-    console.error('seahorse: git is not installed, so the memory keeps no history.');
+    console.error('memory: git is not installed, so the memory keeps no history.');
     return false;
   }
 }
@@ -376,7 +376,7 @@ function hasGit(): boolean {
 function runGit(cwd: string, args: string[]): string {
   return execFileSync(
     'git',
-    ['-c', 'user.name=seahorse', '-c', 'user.email=seahorse@localhost', '-c', 'commit.gpgsign=false', ...args],
+    ['-c', 'user.name=memory', '-c', 'user.email=memory@localhost', '-c', 'commit.gpgsign=false', ...args],
     { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   );
 }

@@ -1,4 +1,4 @@
-// Dreaming, run by a client. seahorse defines the procedure and keeps the memory; the client decides when to
+// Dreaming, run by a client. The memory defines the procedure and keeps the facts; the client decides when to
 // dream (only it knows where the memory is used) and its own model does the judging. Over MCP the client:
 //
 //   1. reads dreamStatus: when the memory last dreamed, how many sessions have started since, which past days

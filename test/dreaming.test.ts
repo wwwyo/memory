@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'seahorse-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memory-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -156,7 +156,7 @@ test('dream: the lock never goes into the memory history', () => {
   memory.edit('MEMORY.md', '', '- note');
   applyDream(memory, first.token, {});
   beginDream(memory);
-  memory.commit('seahorse: anything');
+  memory.commit('memory: anything');
   const tracked = execFileSync('git', ['ls-files'], { cwd: dir, encoding: 'utf8' });
   expect(tracked).toContain('night.json');
   expect(tracked).not.toContain('.night');
@@ -189,7 +189,7 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
   expect(begun).toContain('day: 2020-01-01');
   expect(begun).toContain('log/2020-01-01.jsonl#L1\t');
 
-  // A plan of the wrong shape is refused before seahorse reads it.
+  // A plan of the wrong shape is refused before memory reads it.
   const wrong = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { delete: ['all'] } } });
   expect(wrong.isError).toBe(true);
   const applied = await client.callTool({
