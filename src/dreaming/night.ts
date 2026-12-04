@@ -2,7 +2,8 @@
 //
 // For each day it (1) finds in the raw log which facts were used and which were corrected, (2) overwrites
 // corrected facts, (3) adds new facts and merges events, (4) updates every graded fact's S and D, and
-// (5) rewrites MEMORY.md. Nothing is deleted.
+// (5) rewrites MEMORY.md. Nothing is deleted. Every fact it writes is semantic, episodic or procedural, and
+// a plan with any other kind is refused whole.
 //
 // How a use counts. A fact that only came up in a search (rg) is not a use. A fact an AI read is a weak use,
 // graded Hard, found in the raw log without judgment. A fact the day's replies actually relied on is a strong
@@ -12,7 +13,7 @@
 // that and answers with a NightPlan (dream.ts, plan.ts). applyNight does the rest, the same way every time,
 // and checks the whole plan before it writes anything.
 
-import { daysBetween, FACT_NAME, type Fact, formatFact } from '../memory/fact.ts';
+import { daysBetween, FACT_NAME, type Fact, formatFact, isKind, KINDS, type Kind } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
 import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
 
@@ -21,9 +22,9 @@ export interface NightPlan {
   /** Facts the day's replies relied on and did not correct: graded Good. */
   used?: string[];
   /** Facts that were corrected or merged: rewritten in place and graded Again. */
-  overwrite?: { name: string; text: string; about?: string[]; source?: string[] }[];
+  overwrite?: { name: string; text: string; kind?: Kind; source?: string[] }[];
   /** New facts. One the owner asked to keep ("don't forget") starts at Easy, the rest at Good. */
-  add?: { name?: string; text: string; about?: string[]; source: string[]; keep?: boolean }[];
+  add?: { name?: string; text: string; kind: Kind; source: string[]; keep?: boolean }[];
   /** The new MEMORY.md, at most 8,000 characters. */
   memory?: string;
 }
@@ -71,8 +72,8 @@ function applyLocked(
   for (const change of plan.overwrite ?? []) {
     if (rewritten.has(change.name)) throw new MemoryError(`fact ${change.name} is overwritten twice`);
     rewritten.add(change.name);
-    checkTags(change.about);
-    checkTags(change.source);
+    if (change.kind !== undefined) checkKind(change.kind);
+    checkSources(change.source);
   }
   const named = new Set<string>();
   for (const fresh of plan.add ?? []) {
@@ -82,8 +83,8 @@ function applyLocked(
       }
       named.add(fresh.name);
     }
-    checkTags(fresh.about);
-    checkTags(fresh.source);
+    checkKind(fresh.kind);
+    checkSources(fresh.source);
   }
 
   // Every file is written at the end, all or none, so a plan that fails half way can be applied again.
@@ -119,7 +120,7 @@ function applyLocked(
       ...fact,
       ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
-      about: change.about ?? fact.about,
+      kind: change.kind ?? fact.kind,
       source: [...new Set([...fact.source, ...(change.source ?? [])])],
       lastUsed: later(fact.lastUsed, day),
     });
@@ -132,7 +133,7 @@ function applyLocked(
     const fact: Fact = {
       name,
       ...initial(fresh.keep ? EASY : GOOD),
-      about: fresh.about ?? [],
+      kind: fresh.kind,
       date: day,
       source: fresh.source,
       lastUsed: day,
@@ -156,11 +157,16 @@ function freeName(day: string, taken: Map<string, Fact>, reserved: Set<string>):
   }
 }
 
+/** Only the three kinds are written; anything else, such as "self", refuses the plan. */
+function checkKind(kind: unknown): void {
+  if (!isKind(kind)) throw new MemoryError(`not a kind: ${JSON.stringify(kind)}; a fact is ${KINDS.join(', ')}`);
+}
+
 /** A head list is written as [a, b] on one line, so its values cannot hold commas, brackets or line breaks. */
-function checkTags(values: readonly string[] | undefined): void {
+function checkSources(values: readonly string[] | undefined): void {
   for (const value of values ?? []) {
     if (value.trim() === '' || /[,[\]\r\n]/.test(value))
-      throw new MemoryError(`not a tag or source: ${JSON.stringify(value)}`);
+      throw new MemoryError(`not a source: ${JSON.stringify(value)}`);
   }
 }
 

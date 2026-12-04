@@ -38,7 +38,7 @@ function firstText(result: unknown): string {
 
 const FACT = [
   '---',
-  'about: [owner]',
+  'kind: semantic',
   'date: 2026-12-01',
   'source: []',
   'S: 3.7',

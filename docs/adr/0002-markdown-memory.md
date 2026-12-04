@@ -1,6 +1,6 @@
 # 0002: Markdown memory, searched with rg, written at night
 
-Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds. The always-in-context files are changed by [0003](0003-notes-as-resources.md) and [0006](0006-one-note-and-raw-log-search.md), who runs dreaming by [0004](0004-dreaming-run-by-the-client.md), and what `rg` searches by [0006](0006-one-note-and-raw-log-search.md).
+Status: accepted (2026-12-02). Replaces the storage and the tools of [0001](0001-local-first.md); local first still holds. The always-in-context files are changed by [0003](0003-notes-as-resources.md) and [0006](0006-one-note-and-raw-log-search.md), who runs dreaming by [0004](0004-dreaming-run-by-the-client.md), what `rg` searches by [0006](0006-one-note-and-raw-log-search.md), and the fact's kinds and tags by [0007](0007-three-kinds-no-tags.md).
 
 ## Context
 

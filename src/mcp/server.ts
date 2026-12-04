@@ -19,6 +19,7 @@ export const SERVER_INSTRUCTIONS = [
   `MEMORY.md (what to always know about the owner, the most important points and a table of contents) is a resource, ${noteUri('MEMORY.md')}.`,
   'Keep it in context from the start of each conversation; if it is not there, read it with read. Read it before searching.',
   'Search with rg, which takes ripgrep arguments and prints ripgrep output: facts (facts/, most-retrievable files first) and then the raw log of what was said (log/, newest day first). The path says which a line is: facts/<name>.md is a fact, log/<day>.jsonl is the raw log. Rephrase and search again as needed.',
+  'Each fact is one kind, named in its head: semantic (what is true of the owner and those around them), episodic (what happened on a day) or procedural (how something is done). Facts have no tags; search for the names in their text.',
   "Follow a fact's source to the raw log lines with read when the exact words matter, and tell the owner where a fact came from.",
   'Do not write facts: they are written only by dreaming, and corrections are found in the conversation and applied then.',
   'When the owner asks you to remember something, append it to MEMORY.md with edit (old_string empty); dreaming turns it into a fact.',
@@ -51,7 +52,7 @@ export const DREAM_PROMPT = [
 ].join('\n');
 
 export function buildServer(memory: Memory): McpServer {
-  const server = new McpServer({ name: 'memory', version: '0.6.0' }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: 'memory', version: '0.7.0' }, { instructions: SERVER_INSTRUCTIONS });
   server.server.oninitialized = () => {
     try {
       // Each session is logged, so a client can tell from dream_status how much the memory was used.
@@ -182,7 +183,7 @@ export function buildServer(memory: Memory): McpServer {
     {
       title: 'Apply the plan for the day',
       description:
-        'Apply your plan for the day dream_begin gave you. The memory checks the whole plan (shape, fact names, that every source is a line of that day) before writing anything; a refused plan changes nothing and the dream stays yours to fix and apply again. On success the dream ends; say whether days are still waiting.',
+        'Apply your plan for the day dream_begin gave you. The memory checks the whole plan (shape, fact names, that every source is a line of that day or of an episode being folded, and that every kind is one of the three) before writing anything; a refused plan changes nothing and the dream stays yours to fix and apply again. On success the dream ends; say whether days are still waiting.',
       inputSchema: {
         token: z.string().max(100).describe('The token dream_begin gave.'),
         plan: Plan.describe('The plan, as the instructions describe. {} when nothing should change.'),

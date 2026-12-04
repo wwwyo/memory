@@ -2,7 +2,7 @@
 //
 //   MEMORY.md   what an AI should always know about the owner, the most important points and a table of contents;
 //               the one note always in context: a resource to load at the start, editable, at most 8,000 characters
-//   facts/      one fact per Markdown file, flat (fact.ts)     written only by dreaming
+//   facts/      one fact per Markdown file, flat, each of one of three kinds (fact.ts)   written only by dreaming
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
 //
 // The rules the memory keeps:
@@ -11,6 +11,9 @@
 // 3. Strength comes from FSRS (fsrs.ts). Unused facts are kept and only sink in the ranking.
 // 4. Every fact points back to the raw log lines it came from.
 // 5. Facts stay in the language they were said in. Nothing is translated.
+// 6. Every fact is of one kind: semantic, episodic or procedural. No other kind is written, and there are no tags.
+// 7. A semantic fact holds only what is particular to the owner and the people, projects, decisions and likes
+//    around them, never general knowledge a model already has.
 //
 // Who an assistant is and how it behaves belong to the client, not to the memory. How to use the memory is the
 // MCP server's instructions.
@@ -28,7 +31,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact } from './fact.ts';
+import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact, upgradeFact } from './fact.ts';
 import { globsAllow, parseRgArgs, type RgResult, rg } from './rg.ts';
 
 /** The note at the top of the folder, always in context: offered as an MCP resource and editable. */
@@ -74,6 +77,8 @@ export class Memory {
   readonly dir: string;
   readonly now: () => Date;
   private git: boolean;
+  /** Git was wanted but its history could not be started, so old facts are not rewritten without a record. */
+  private historyFailed = false;
 
   constructor(dir: string, options: MemoryOptions = {}) {
     this.dir = dir;
@@ -100,12 +105,40 @@ export class Memory {
           console.error(`memory: could not start the memory's Git history: ${(error as Error).message}`);
           // Without its own .git, Git would commit into a repository above the folder.
           this.git = false;
+          this.historyFailed = true;
           return;
         }
         this.commit('memory: start the memory');
       });
     }
     if (existsSync(join(dir, OLD_USER))) this.locked(() => this.moveOldUser());
+    if (this.oldFacts().length > 0) this.locked(() => this.upgradeOldFacts());
+  }
+
+  /** Facts written before kinds: with `about` tags, or with no valid `kind`. */
+  private oldFacts(): [relative: string, upgraded: string][] {
+    return readdirSync(join(this.dir, 'facts'))
+      .filter((name) => FACT_NAME.test(name))
+      .map((name): [string, string | undefined] => [
+        `facts/${name}`,
+        upgradeFact(readFileSync(join(this.dir, 'facts', name), 'utf8')),
+      ])
+      .filter((entry): entry is [string, string] => entry[1] !== undefined);
+  }
+
+  /**
+   * A folder from an earlier version has facts with `about` tags and no `kind`. Their tags are dropped (a name the
+   * text does not mention is added to the text, where rg finds it) and they become semantic, the kind of a lasting
+   * fact; every other line stays as it was. Git records them as they were first: if it cannot, they wait for the
+   * next start. Safe to run again after a stop half way.
+   */
+  private upgradeOldFacts(): void {
+    const old = this.oldFacts();
+    if (old.length === 0) return; // another process upgraded them first
+    if (this.historyFailed) return;
+    if (!this.commit('memory: keep facts before giving them a kind', ['facts'])) return;
+    this.writeAll(old);
+    this.commit('memory: give every fact a kind and drop about tags', ['facts']);
   }
 
   /**
@@ -329,17 +362,22 @@ export class Memory {
     this.write(`facts/${fact.name}`, formatFact(fact));
   }
 
-  /** Commit the given paths (or everything) to the memory's Git history. History is best effort. */
-  commit(message: string, paths?: string[]): void {
-    if (!this.git) return;
+  /**
+   * Commit the given paths (or everything) to the memory's Git history. History is best effort: false only when Git
+   * is kept and the commit failed.
+   */
+  commit(message: string, paths?: string[]): boolean {
+    if (!this.git) return true;
     try {
       // .night is a running dream's lock, never part of the memory.
       runGit(this.dir, ['add', '-A', '--', ...(paths ?? ['.', ':(exclude).night*'])]);
       const staged = runGit(this.dir, ['diff', '--cached', '--name-only']);
-      if (staged.trim() === '' && paths) return;
+      if (staged.trim() === '' && paths) return true;
       runGit(this.dir, ['commit', '-q', '--allow-empty', '-m', message]);
+      return true;
     } catch (error) {
       console.error(`memory: could not record "${message}" in Git: ${(error as Error).message}`);
+      return false;
     }
   }
 }
