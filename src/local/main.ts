@@ -5,7 +5,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { dreamStatus } from '../dreaming/dream.ts';
+import { z } from 'zod';
+import { abortDream, applyDream, beginDream, dreamStatus } from '../dreaming/dream.ts';
+import { Plan } from '../dreaming/plan.ts';
 import { buildServer } from '../mcp/server.ts';
 import { Memory } from '../memory/memory.ts';
 import { startHttp } from './http.ts';
@@ -19,15 +21,26 @@ const USAGE = `Usage:
   memory log [--dir <path>]                 append conversation to the raw log: one JSON object per
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
-  memory status [--dir <path>]              print what a client needs to decide whether to dream now (JSON):
-                                              the last dream, sessions since, days waiting, a dream running
   memory notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
+  memory dream status [--dir <path>]        print what a client needs to decide whether to dream now (JSON):
+                                              the last dream, sessions since, days waiting, a dream running
+  memory dream begin [--json] [--dir <path>]
+                                            hold the dream and print the oldest waiting day: a token, the
+                                              instructions and the day's material (--json: also the plan's
+                                              JSON Schema, as one JSON object)
+  memory dream apply --token <t> [--plan <file>] [--dir <path>]
+                                            apply the plan for that day, JSON from the file or stdin; a
+                                              refused plan changes nothing and the dream stays held (exit 1)
+  memory dream abort --token <t> [--dir <path>]
+                                            give the dream up; its day stays waiting
 
-The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming, which turns past days of raw log
-into facts, is run by a client over MCP: the dream prompt and the dream_* tools.`;
+The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming turns past days of raw log into facts.
+A client runs it with \`memory dream\` when it decides to, with its own model: begin, judge the day, apply,
+and again while days are waiting.`;
 
-const MODES = ['stdio', 'http', 'log', 'status', 'notes'];
+const MODES = ['stdio', 'http', 'log', 'notes', 'dream'];
+const DREAM_STEPS = ['status', 'begin', 'apply', 'abort'];
 
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
@@ -36,11 +49,20 @@ async function main(argv: string[]): Promise<void> {
     options: {
       dir: { type: 'string' },
       port: { type: 'string' },
+      token: { type: 'string' },
+      plan: { type: 'string' },
+      json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   const mode = positionals[0] ?? 'stdio';
-  if (values.help || !MODES.includes(mode) || positionals.length > 1) {
+  const step = mode === 'dream' ? positionals[1] : undefined;
+  const wrong =
+    !MODES.includes(mode) ||
+    positionals.length > (mode === 'dream' ? 2 : 1) ||
+    (mode === 'dream' && !DREAM_STEPS.includes(step ?? '')) ||
+    ((step === 'apply' || step === 'abort') && !values.token);
+  if (values.help || wrong) {
     // stdout belongs to the MCP protocol in stdio mode, so everything human goes to stderr.
     console.error(USAGE);
     process.exitCode = values.help ? 0 : 2;
@@ -72,8 +94,8 @@ async function main(argv: string[]): Promise<void> {
     appendConversation(memory, readFileSync(0, 'utf8'));
     return;
   }
-  if (mode === 'status') {
-    console.log(JSON.stringify(dreamStatus(memory), null, 2));
+  if (mode === 'dream') {
+    dream(memory, step ?? '', { token: values.token ?? '', plan: values.plan, json: values.json === true });
     return;
   }
   if (mode === 'notes') {
@@ -95,6 +117,49 @@ async function main(argv: string[]): Promise<void> {
   const address = server.address();
   const actual = typeof address === 'object' && address ? address.port : port;
   console.error(`memory: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
+}
+
+interface DreamOptions {
+  token: string;
+  /** A file holding the plan, else stdin. */
+  plan?: string;
+  json: boolean;
+}
+
+/**
+ * Dreaming, one step per call. Dreaming is not conversation, so these calls are not kept in the raw log, and they
+ * are not MCP tools either: a conversation never needs them, so no client carries them in every turn.
+ */
+function dream(memory: Memory, step: string, { token, plan: file, json }: DreamOptions): void {
+  if (step === 'status') {
+    console.log(JSON.stringify(dreamStatus(memory), null, 2));
+  } else if (step === 'begin') {
+    const start = beginDream(memory);
+    if (json) {
+      // Without "$schema": a reader that does not know the 2020-12 meta-schema by its URL still takes it.
+      const { $schema: _, ...schema } = z.toJSONSchema(Plan, { io: 'input' });
+      console.log(JSON.stringify({ ...start, schema }));
+    } else {
+      console.log(
+        [`token: ${start.token}`, `day: ${start.day}`, '', start.instructions, '', start.material].join('\n'),
+      );
+    }
+  } else if (step === 'apply') {
+    const text = readFileSync(file ?? 0, 'utf8');
+    let input: unknown;
+    try {
+      input = JSON.parse(text);
+    } catch {
+      throw new Error(`the plan ${file ? `in ${file}` : 'on stdin'} is not JSON`);
+    }
+    const plan = Plan.safeParse(input);
+    if (!plan.success) throw new Error(`the plan is refused:\n${z.prettifyError(plan.error)}`);
+    const done = applyDream(memory, token, plan.data);
+    console.log(JSON.stringify(done, null, 2));
+  } else {
+    abortDream(memory, token);
+    console.log(JSON.stringify({ aborted: true }));
+  }
 }
 
 /** Check every line first, then append them all, so a bad line leaves the raw log untouched. */

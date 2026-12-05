@@ -11,7 +11,7 @@
 
 英語版の [README](../README.md) が正本で、これはその日本語訳。
 
-> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。会話のためのツールが 3 つと resource が 1 つ、dreaming のための prompt が 1 つとツールが 4 つ、持ち主は 1 人。dreaming はクライアントが動かし、1 日ずつクライアント自身のモデルが判断する。Claude Code の plugin を同梱する。ホスティング版は後で用意する。
+> **状態: 初期。** 自分のマシンで、ローカルの MCP server 1 つと、Git で履歴を持つ Markdown のフォルダ 1 つで動く。会話のためのツールが 3 つと resource が 1 つ、dreaming のための CLI、持ち主は 1 人。dreaming はクライアントが動かし、1 日ずつクライアント自身のモデルが判断する。Claude Code の plugin を同梱する。ホスティング版は後で用意する。
 
 ## 覚え方
 
@@ -90,9 +90,9 @@ bun install
 
 MCP サーバー（1 ファイルに bundle したもの）、hook、skill が入る:
 
-- **セッションの開始:** `MEMORY.md` を会話の文脈に入れる。dream の時期が来ていれば裏で dream を始める: 前回の dream から 24 時間以上たち、その間に 5 セッション以上あり、ほかで dream が動いていないとき。dream は Claude Code 自身をヘッドレス（`claude -p`）で動かし、いまログインしているやり方のままなので自分のサブスクリプションで動く。`ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` は環境から外し、dream のツール以外のツールなし、自分の設定・plugin・hook なしで動かす。出力は記憶のフォルダの隣のファイル（既定は `~/.memory-dream.log`）に書く。
+- **セッションの開始:** `MEMORY.md` を会話の文脈に入れる。dream の時期が来ていれば裏で dream を始める: 前回の dream から 24 時間以上たち、その間に 5 セッション以上あり、ほかで dream が動いていないとき。dream は Claude Code 自身をヘッドレス（`claude -p`）で動かし、いまログインしているやり方のままなので自分のサブスクリプションで動く。`ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` は環境から外し、ツールは一切なし、自分の設定・plugin・hook・MCP server もなしで動かす: 1 日ずつ読んで、計画の JSON Schema どおりの計画を返すだけで、それを hook が `memory dream apply` で適用する。記憶が受け付けなかった計画は理由を付けてもう一度だけ判断させ、それでも通らなければやめて、その日は待たせておく。出力は記憶のフォルダの隣のファイル（既定は `~/.memory-dream.log`）に書く。
 - **毎回の発言と返答:** 生ログに足す。dreaming が、返答がどの事実に頼ったかを判断できるように。
-- **`/memory:dream`:** いまのセッションで、すぐ dream する。
+- **`/memory:dream`:** いまのセッションで、すぐ dream する。`memory dream` を Bash で動かす（確認なしで動かせるのはこのコマンドだけ。計画をファイルに書くときは確認が出ることがある）。
 
 設定は Claude Code が動く環境から読む。どれも任意: `MEMORY_DIR`（記憶のフォルダ）、`MEMORY_LOG=off`（会話はクライアントが `memory log` で自分で生ログに書くので、フックは書かない）、`MEMORY_DREAM=off`（裏で dream しない）、`MEMORY_DREAM_HOURS` と `MEMORY_DREAM_SESSIONS`（dream の時期）、`MEMORY_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
 
@@ -124,16 +124,16 @@ echo '{"speaker":"owner","text":"トマトに毎朝水をやる","client":"my-cl
 
 ### dream する
 
-dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、事実を書く。今日のログは後の dream に回す。`memory` は dream のやり方を定め、結果を確かめるだけで、自分ではモデルを起動せず、決まった時刻にも動かない。クライアントが、自分の決めたときに、自分のモデルで、MCP を通して動かす:
+dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日ずつ読み、事実を書く。今日のログは後の dream に回す。`memory` は dream のやり方を定め、結果を確かめるだけで、自分ではモデルを起動せず、決まった時刻にも動かない。クライアントが、自分の決めたときに、自分のモデルで、CLI を通して動かす。dreaming は会話の一部ではないので MCP のツールにはしない。クライアントが毎回の会話に持ち込まずに済むように。
 
-1. `dream_status` が、前回 dream した時刻、それから始まったセッションの数（クライアントが MCP でつなぐたびに 1 セッション）、待っている過去の日、ほかで dream が動いているかを返す。クライアントはこれを見て、いま dream するかを決める。たとえば十分使われたあと 1 日 1 回。
-2. `dream_begin` が dream を押さえ、待っているいちばん古い日を渡す: トークン、指示、その日の材料（引用する行番号つきの生ログ、`MEMORY.md`、事実）。
-3. クライアントのモデルがその日を判断し、トークンと計画を付けて `dream_apply` を呼ぶ。`memory` は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず、クライアントは直してもう一度 apply するか、`dream_abort` でやめる。
-4. 待っている日があれば、次を begin する。
+1. `memory dream status` が、前回 dream した時刻、それから始まったセッションの数（クライアントが MCP でつなぐたびに 1 セッション）、待っている過去の日、ほかで dream が動いているかを返す。クライアントはこれを見て、いま dream するかを決める。たとえば十分使われたあと 1 日 1 回。
+2. `memory dream begin` が dream を押さえ、待っているいちばん古い日を出す: トークン、指示、その日の材料（引用する行番号つきの生ログ、`MEMORY.md`、事実）。`--json` を付けると、計画の JSON Schema も入った 1 つの JSON で出す。モデルに構造化出力で答えさせるクライアントのため。
+3. クライアントのモデルがその日を判断し、`memory dream apply --token <トークン>` が計画を JSON で標準入力から（または `--plan <ファイル>` で）受け取る。`memory` は書く前に計画全体を確かめる: 形、事実の名前、出どころがすべてその日のログの行であること。通らなかった計画は何も変えず（終了コード 1、理由は標準エラー）、クライアントは直してもう一度 apply するか、`memory dream abort --token <トークン>` でやめる。
+4. 待っている日があるあいだ、次の日を始める。
 
-`memory status` は `dream_status` と同じものを出す。MCP の外で時期を決めるクライアント（hook やスケジューラ）のため。`memory notes` は MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
+`memory notes` は MEMORY.md を出す。会話が始まる前にそれを context に入れるクライアントのため。
 
-`dream` prompt が、この手順をクライアントのモデルに渡す。dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
+dream は一度に 1 つだけ。途中で落ちたクライアントが押さえておけるのは最長 1 時間。クライアントのモデルが読むものは、そのモデルが動く場所に送られる。
 
 ## ツール
 
@@ -142,15 +142,10 @@ dreaming は、まだ夢にしていない生ログの日を昨日まで 1 日�
 | `rg` | ripgrep と同じ引数（`["-i", "tomato"]`、`-l`、`-c`、`-C 2`、`-w`、`-g` など）で探し、ripgrep と同じ形で出す。まず事実を思い出しやすい順に（`facts/<name>.md:…`）、次に生ログで話されたことを新しい日から（`log/<日付>.jsonl:<行>:…`、事実が出典に書く行）。生ログのツールの呼び出しは探さない。パス（`facts`、`log`）や glob（`*.md`、`*.jsonl`）で絞れる。 |
 | `read` | `MEMORY.md`、事実、生ログの行を、行番号つきで読む。 |
 | `edit` | `MEMORY.md` の文字列を置き換える。`old_string` が空なら末尾に足す。8,000 字を超えない。「忘れないで」と言われたことは AI が `MEMORY.md` に足し、dreaming で事実になる。 |
-| `dream_status`、`dream_begin`、`dream_apply`、`dream_abort` | dreaming。クライアントが動かす（[dream する](#dream-する)を参照）。生ログには残さない。 |
 
 | resource | 中身 |
 | --- | --- |
 | `memory:///MEMORY.md` | `MEMORY.md` の全文。 |
-
-| prompt | 中身 |
-| --- | --- |
-| `dream` | dreaming の手順。クライアントのモデルに渡す。 |
 
 MCP の resource を毎回の会話に読み込めるクライアントは、それを読み込む。サーバーの instructions でも、載っていなければ `read` で読むよう AI に頼んでいる。アシスタントが誰でどう振る舞うかはクライアントが持つもので、記憶の役目ではないので、`memory` は人格のファイルを持たない。記憶の使い方は、サーバーの MCP の instructions として渡す。
 
@@ -167,7 +162,7 @@ bun run typecheck && bun run test
 bun run build:plugin            # src/ を変えたら Claude Code の plugin の bundle とライセンス表示を作り直す
 ```
 
-記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。「使った」の数え方と Claude Code の plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](adr/0005-uses-and-the-claude-code-plugin.md)。ノートを 1 つにし、`rg` で生ログも探す理由: [docs/adr/0006-one-note-and-raw-log-search.md](adr/0006-one-note-and-raw-log-search.md)。
+記憶を Markdown にした理由: [docs/adr/0002-markdown-memory.md](adr/0002-markdown-memory.md)。人格のファイルを持たない理由: [docs/adr/0003-notes-as-resources.md](adr/0003-notes-as-resources.md)。ローカルを先にした理由: [docs/adr/0001-local-first.md](adr/0001-local-first.md)。 dreaming をクライアントが動かす理由: [docs/adr/0004-dreaming-run-by-the-client.md](adr/0004-dreaming-run-by-the-client.md)。それを CLI で動かす理由: [docs/adr/0008-dreaming-through-the-cli.md](adr/0008-dreaming-through-the-cli.md)。「使った」の数え方と Claude Code の plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](adr/0005-uses-and-the-claude-code-plugin.md)。ノートを 1 つにし、`rg` で生ログも探す理由: [docs/adr/0006-one-note-and-raw-log-search.md](adr/0006-one-note-and-raw-log-search.md)。
 
 ## ホスティング（後で）
 

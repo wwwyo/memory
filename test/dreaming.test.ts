@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -53,7 +53,7 @@ test('dream: each past day once, oldest first, judged by the client; today waits
   const first = beginDream(memory);
   expect(first.day).toBe('2026-12-01');
   // The client's model sees the instructions and the day's log with the line references it must cite.
-  expect(first.instructions).toContain('dream_apply');
+  expect(first.instructions).toContain('one JSON object');
   expect(first.material).toContain('log/2026-12-01.jsonl#L1\t');
   expect(first.material).toContain('owner: I water the tomatoes every morning');
   expect(first.material).not.toContain('still today');
@@ -163,7 +163,9 @@ test('dream: the lock never goes into the memory history', () => {
   expect(tracked).not.toContain('.night');
 });
 
-test('MCP: a client dreams with the dream prompt and tools, which stay out of the raw log', async () => {
+test('CLI: a client dreams with `memory dream`, which MCP does not carry and the raw log does not keep', {
+  timeout: 30_000,
+}, async () => {
   const dir = tempDir();
   new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') }).log({
     kind: 'message',
@@ -175,40 +177,54 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
     new StdioClientTransport({ command: process.execPath, args: [MAIN, '--dir', dir], stderr: 'pipe' }),
   );
   cleanups.push(() => client.close());
-  const text = (result: unknown) => (result as { content: { text: string }[] }).content[0]?.text ?? '';
+  // A conversation never needs dreaming, so MCP has no dream prompt and no dream tools.
+  expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
+  expect(client.getServerCapabilities()?.prompts).toBeUndefined();
 
-  expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(['dream']);
-  const prompt = await client.getPrompt({ name: 'dream' });
-  expect(JSON.stringify(prompt.messages)).toContain('dream_begin');
-
-  const status = JSON.parse(text(await client.callTool({ name: 'dream_status', arguments: {} })));
+  const cli = (args: string[], input?: string) =>
+    spawnSync(process.execPath, [MAIN, 'dream', ...args, '--dir', dir], { input, encoding: 'utf8' });
+  const status = JSON.parse(cli(['status']).stdout);
   expect(status).toMatchObject({ days_waiting: ['2020-01-01'], running: false });
   expect(status.sessions_since).toBeGreaterThanOrEqual(1);
 
-  const begun = text(await client.callTool({ name: 'dream_begin', arguments: {} }));
+  const begun = cli(['begin']).stdout;
   const token = /^token: (\S+)$/m.exec(begun)?.[1] ?? '';
   expect(begun).toContain('day: 2020-01-01');
   expect(begun).toContain('log/2020-01-01.jsonl#L1\t');
+  expect(cli(['begin']).status).toBe(1);
 
-  // A plan of the wrong shape is refused before memory reads it.
-  const wrong = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { delete: ['all'] } } });
-  expect(wrong.isError).toBe(true);
-  // A kind outside the three, or tags, are refused the same way.
+  // apply and abort need the token.
+  expect(cli(['apply'], '{}').status).toBe(2);
+  // A plan of the wrong shape, not JSON, a kind outside the three, or tags, are refused before memory reads them.
   const tea = { text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] };
-  for (const add of [{ ...tea, kind: 'self' }, { ...tea }, { ...tea, kind: 'semantic', about: ['owner'] }]) {
-    const refused = await client.callTool({ name: 'dream_apply', arguments: { token, plan: { add: [add] } } });
-    expect(refused.isError).toBe(true);
+  for (const plan of [
+    JSON.stringify({ delete: ['all'] }),
+    'not json',
+    ...[{ ...tea, kind: 'self' }, { ...tea }, { ...tea, kind: 'semantic', about: ['owner'] }].map((add) =>
+      JSON.stringify({ add: [add] }),
+    ),
+  ]) {
+    const refused = cli(['apply', '--token', token], plan);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/plan/);
   }
   expect(readdirSync(join(dir, 'facts'))).toEqual([]);
-  const applied = await client.callTool({
-    name: 'dream_apply',
-    arguments: { token, plan: { add: [{ ...tea, kind: 'semantic' }] } },
+
+  // The plan may come from a file too.
+  const file = join(tempDir(), 'plan.json');
+  writeFileSync(file, JSON.stringify({ add: [{ ...tea, kind: 'semantic' }] }));
+  const applied = cli(['apply', '--token', token, '--plan', file]);
+  expect(applied.status).toBe(0);
+  expect(JSON.parse(applied.stdout)).toMatchObject({
+    day: '2020-01-01',
+    added: ['2020-01-01-001.md'],
+    days_waiting: [],
   });
-  expect(text(applied)).toContain('dreamed 2020-01-01: 1 added');
-  expect(text(applied)).toContain('no day is waiting');
   expect(readFileSync(join(dir, 'facts/2020-01-01-001.md'), 'utf8')).toMatch(
     /^---\nkind: semantic\n[\s\S]*The owner likes tea\./,
   );
+  // That dream is over: its token no longer applies or aborts anything.
+  expect(cli(['abort', '--token', token]).status).toBe(1);
 
   // A read past the end of a fact reads nothing, so it is not counted as reading the fact.
   await client.callTool({ name: 'read', arguments: { path: './facts/2020-01-01-001.md', offset: 99 } });
@@ -217,13 +233,30 @@ test('MCP: a client dreams with the dream prompt and tools, which stay out of th
   const today = readdirSync(join(dir, 'log')).filter((name) => name !== '2020-01-01.jsonl');
   const log = readFileSync(join(dir, 'log', today[0] ?? ''), 'utf8');
   expect(log).toContain('"kind":"session","client":"test-client"');
-  expect(log).not.toContain('dream_');
+  expect(log).not.toContain('dream');
   const reads = log
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
     .filter((event) => event.tool === 'read');
   expect(reads.map((event) => event.files)).toEqual([[], ['./facts/2020-01-01-001.md']]);
+});
+
+test('CLI: begin --json carries the plan as a JSON Schema, for a client that asks its model for structured output', () => {
+  const dir = tempDir();
+  new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') }).log({
+    kind: 'message',
+    speaker: 'owner',
+    text: 'I like tea',
+  });
+  const begun = spawnSync(process.execPath, [MAIN, 'dream', 'begin', '--json', '--dir', dir], { encoding: 'utf8' });
+  const start = JSON.parse(begun.stdout);
+  expect(start).toMatchObject({ day: '2020-01-01', token: expect.any(String) });
+  expect(start.instructions).toContain('one JSON object');
+  expect(start.material).toContain('owner: I like tea');
+  expect(start.schema.$schema).toBeUndefined();
+  expect(start.schema).toMatchObject({ type: 'object', additionalProperties: false });
+  expect(start.schema.properties.add.items.properties.kind.enum).toEqual(['semantic', 'episodic', 'procedural']);
 });
 
 test('use: a search is not a use, a read is a weak one (Hard), a reply relying on it is a strong one (Good)', () => {

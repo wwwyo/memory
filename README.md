@@ -9,7 +9,7 @@
 
 One long-term memory for every AI you use. Tell one assistant something once, and the others already know it, with the original words and where they came from.
 
-> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and one resource for conversations, and a prompt and four tools for dreaming, one owner. Dreaming is run by your client, whose own model judges each day. A Claude Code plugin is included. A hosted version comes later.
+> **Status: early.** Runs on your own machine as one local MCP server over one folder of Markdown files kept in Git. Three tools and one resource for conversations, a CLI for dreaming, one owner. Dreaming is run by your client, whose own model judges each day. A Claude Code plugin is included. A hosted version comes later.
 
 ## How it remembers
 
@@ -88,9 +88,9 @@ Every client gets its own `memory` process, and all of them share the one folder
 
 It brings the MCP server (bundled into one file), hooks and a skill:
 
-- **Session start:** puts `MEMORY.md` in the conversation's context, and starts dreaming in the background when it is due: at least 24 hours since the last dream, at least 5 sessions since then, and no dream running. It dreams with Claude Code itself run headless (`claude -p`), signed in the way it already is, so it uses your own subscription: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, and it runs with no tools but the dream tools and none of your settings, plugins or hooks. Its messages go to a file next to the memory folder (`~/.memory-dream.log` by default).
+- **Session start:** puts `MEMORY.md` in the conversation's context, and starts dreaming in the background when it is due: at least 24 hours since the last dream, at least 5 sessions since then, and no dream running. It dreams with Claude Code itself run headless (`claude -p`), signed in the way it already is, so it uses your own subscription: `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its environment, and it runs with no tools at all and none of your settings, plugins, hooks or MCP servers: it reads each day and answers with a plan in the plan's JSON Schema, which the hook applies with `memory dream apply`. A plan the memory refuses is judged once more with the reason, then given up, and its day waits. Its messages go to a file next to the memory folder (`~/.memory-dream.log` by default).
 - **Each prompt and each reply:** appended to the raw log, so dreaming can tell which facts a reply relied on.
-- **`/memory:dream`:** dream now, in the current session.
+- **`/memory:dream`:** dream now, in the current session, with `memory dream` run through Bash (the one command it may run without asking; writing the plan to a file may ask).
 
 Settings come from the environment Claude Code runs in, all optional: `MEMORY_DIR` (the memory folder), `MEMORY_LOG=off` (the client keeps the conversation in the raw log itself with `memory log`, so the hooks leave it out), `MEMORY_DREAM=off` (never dream in the background), `MEMORY_DREAM_HOURS` and `MEMORY_DREAM_SESSIONS` (when it is due), and `MEMORY_CLAUDE` (the `claude` command, as an absolute path if needed).
 
@@ -122,16 +122,16 @@ Each line is appended as said, with the time; `memory` prints where it went (`lo
 
 ### Dream
 
-Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. `memory` defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through MCP:
+Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. `memory` defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through the CLI. Dreaming is not part of a conversation, so it is not an MCP tool: a client does not carry it into every conversation.
 
-1. `dream_status` says when the memory last dreamed, how many sessions have started since (each MCP connection a client makes is one session), which past days are waiting, and whether another dream is running. Your client decides from this whether to dream now, for example once a day after enough use.
-2. `dream_begin` holds the dream and hands out the oldest waiting day: a token, the instructions, and the day's material (the raw log with the line references to cite, `MEMORY.md` and the facts).
-3. Your client's model judges the day and calls `dream_apply` with the token and its plan. `memory` checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing, and the client can fix it and apply again, or give up with `dream_abort`.
+1. `memory dream status` says when the memory last dreamed, how many sessions have started since (each MCP connection a client makes is one session), which past days are waiting, and whether another dream is running. Your client decides from this whether to dream now, for example once a day after enough use.
+2. `memory dream begin` holds the dream and prints the oldest waiting day: a token, the instructions, and the day's material (the raw log with the line references to cite, `MEMORY.md` and the facts). With `--json` it prints one JSON object that also holds the plan's JSON Schema, for a client that asks its model for structured output.
+3. Your client's model judges the day, and `memory dream apply --token <token>` takes its plan as JSON on stdin (or `--plan <file>`). `memory` checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing (exit 1, the reason on stderr), and the client can fix it and apply again, or give up with `memory dream abort --token <token>`.
 4. While days are waiting, it begins the next.
 
-`memory status` prints what `dream_status` returns, for a client that decides outside MCP (a hook, a scheduler). `memory notes` prints MEMORY.md, for a client that puts them in context before a conversation starts.
+`memory notes` prints MEMORY.md, for a client that puts it in context before a conversation starts.
 
-The `dream` prompt gives a client's model these steps. Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
+Only one dream runs at a time; a client that dies mid-dream holds it for an hour at most. What your client's model reads goes wherever that model runs.
 
 ## Tools
 
@@ -140,15 +140,10 @@ The `dream` prompt gives a client's model these steps. Only one dream runs at a 
 | `rg` | Searches with ripgrep's arguments (`["-i", "tomato"]`, `-l`, `-c`, `-C 2`, `-w`, `-g` and more) and prints ripgrep's output: facts first, most-retrievable first (`facts/<name>.md:…`), then what was said in the raw log, newest day first (`log/<day>.jsonl:<line>:…`, the line a fact cites). Tool calls in the raw log are not searched. Narrow with a path (`facts`, `log`) or a glob (`*.md`, `*.jsonl`). |
 | `read` | Reads `MEMORY.md`, a fact, or raw log lines, numbered. |
 | `edit` | Replaces text in `MEMORY.md`; an empty `old_string` appends. It stays within 8,000 characters. To keep something you said "don't forget", your AI appends it to `MEMORY.md` and dreaming turns it into a fact. |
-| `dream_status`, `dream_begin`, `dream_apply`, `dream_abort` | Dreaming, run by your client (see [Dream](#dream)). Not kept in the raw log. |
 
 | Resource | What it holds |
 | --- | --- |
 | `memory:///MEMORY.md` | `MEMORY.md`, whole. |
-
-| Prompt | What it holds |
-| --- | --- |
-| `dream` | The steps of dreaming, for your client's model. |
 
 A client that can load MCP resources into every conversation should load it; the server's instructions also ask the AI to read it with `read` when it is not there. Who your assistant is and how it behaves are your client's to keep, not the memory's, so `memory` has no persona file. How to use the memory comes with the server as its MCP instructions.
 
@@ -165,7 +160,7 @@ bun run typecheck && bun run test
 bun run build:plugin            # rebuild the Claude Code plugin's bundled server and its license notices after changing src/
 ```
 
-Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md). How a use is counted, and the Claude Code plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](docs/adr/0005-uses-and-the-claude-code-plugin.md). Why one note, and why `rg` searches the raw log: [docs/adr/0006-one-note-and-raw-log-search.md](docs/adr/0006-one-note-and-raw-log-search.md).
+Why the memory is Markdown: [docs/adr/0002-markdown-memory.md](docs/adr/0002-markdown-memory.md). Why there is no persona file: [docs/adr/0003-notes-as-resources.md](docs/adr/0003-notes-as-resources.md). Why local comes first: [docs/adr/0001-local-first.md](docs/adr/0001-local-first.md). Why your client runs dreaming: [docs/adr/0004-dreaming-run-by-the-client.md](docs/adr/0004-dreaming-run-by-the-client.md), and why through the CLI: [docs/adr/0008-dreaming-through-the-cli.md](docs/adr/0008-dreaming-through-the-cli.md). How a use is counted, and the Claude Code plugin: [docs/adr/0005-uses-and-the-claude-code-plugin.md](docs/adr/0005-uses-and-the-claude-code-plugin.md). Why one note, and why `rg` searches the raw log: [docs/adr/0006-one-note-and-raw-log-search.md](docs/adr/0006-one-note-and-raw-log-search.md).
 
 ## Hosted (later)
 

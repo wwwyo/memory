@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -64,7 +65,12 @@ test('manifests: the marketplace lists the plugin, and the plugin runs its own b
   });
   const hooks = json(join(PLUGIN, 'hooks/hooks.json')).hooks;
   expect(Object.keys(hooks)).toEqual(['SessionStart', 'UserPromptSubmit', 'Stop']);
-  expect(readFileSync(join(PLUGIN, 'skills/dream/SKILL.md'), 'utf8')).toMatch(/^---\nname: dream\n/);
+  // The dream skill dreams through the bundled server's CLI, the one command it may run without asking.
+  const skill = readFileSync(join(PLUGIN, 'skills/dream/SKILL.md'), 'utf8');
+  expect(skill).toMatch(/^---\nname: dream\n/);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder Claude Code expands, not a template
+  expect(skill).toContain('allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/server/memory.mjs" dream *)');
+  expect(skill).not.toContain('mcp__');
   // Nothing in the plugin reaches outside its own folder: it is copied on its own when installed.
   expect(JSON.stringify(hooks)).not.toContain('..');
   // The bundle carries the licenses of what it bundles.
@@ -91,9 +97,8 @@ test('the bundled server is a whole memory: MCP over stdio and the CLI', async (
     new StdioClientTransport({ command: process.execPath, args: [SERVER, '--dir', dir], stderr: 'pipe' }),
   );
   cleanups.push(() => client.close());
-  expect((await client.listTools()).tools.map((t) => t.name)).toContain('dream_apply');
-  expect((await client.listPrompts()).prompts.map((p) => p.name)).toEqual(['dream']);
-  const status = spawnSync(process.execPath, [SERVER, 'status', '--dir', dir], { encoding: 'utf8' });
+  expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(['edit', 'read', 'rg']);
+  const status = spawnSync(process.execPath, [SERVER, 'dream', 'status', '--dir', dir], { encoding: 'utf8' });
   expect(JSON.parse(status.stdout)).toMatchObject({ days_waiting: [], running: false });
 });
 
@@ -153,51 +158,107 @@ test('hooks: a session starts with MEMORY.md in context', () => {
   expect(context.additionalContext).toContain('- 猫の名前はモチ');
 });
 
-test('hooks: when dreaming is due, a session start dreams in the background with Claude Code headless', async () => {
+test('hooks: when dreaming is due, a session start dreams every waiting day in the background', {
+  timeout: 20_000,
+}, async () => {
   const root = tempDir();
   const dir = join(root, 'memory');
   mkdirSync(dir);
-  // A day of raw log long past, and enough sessions since.
-  const old = new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') });
-  old.log({ kind: 'message', speaker: 'owner', text: 'I like tea' });
-  for (let i = 0; i < 5; i++) old.log({ kind: 'session', client: 'test' });
+  // Two days of raw log long past, and enough sessions since.
+  for (const [day, text] of [
+    ['2020-01-01', 'I like tea'],
+    ['2020-01-02', 'My cat is Mochi'],
+  ] as const) {
+    const old = new Memory(dir, { git: false, now: () => new Date(`${day}T09:00:00`) });
+    old.log({ kind: 'message', speaker: 'owner', text });
+    for (let i = 0; i < 3; i++) old.log({ kind: 'session', client: 'test' });
+  }
 
-  const seen = join(root, 'seen.json');
+  // A stand-in for Claude Code headless: it records how it was run and answers with a plan for the day on stdin.
+  // Its first plan for the second day cites a line that is not there, so the memory refuses it once.
+  const calls = join(root, 'calls.jsonl');
   const fake = join(root, 'claude');
   writeFileSync(
     fake,
-    `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), dreaming: process.env.MEMORY_DREAMING ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, dir: process.env.MEMORY_DIR }));\n`,
+    `#!${process.execPath}
+const fs = require('node:fs');
+const input = fs.readFileSync(0, 'utf8');
+const day = /# Day: (\\S+)/.exec(input)[1];
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), input, dreaming: process.env.MEMORY_DREAMING ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null }) + '\\n');
+const line = day === '2020-01-02' && !input.includes('was refused') ? 9 : 1;
+const plan = { add: [{ text: 'from ' + day, kind: 'semantic', source: ['log/' + day + '.jsonl#L' + line] }] };
+process.stdout.write(JSON.stringify({ type: 'result', is_error: false, structured_output: plan }));
+`,
   );
   chmodSync(fake, 0o755);
   const env = { MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAM: 'on', ANTHROPIC_API_KEY: 'not-a-real-key' };
 
   // Not due with more sessions asked for: nothing starts.
-  expect(hook('session-start', {}, { ...env, MEMORY_DREAM_SESSIONS: '6' }).status).toBe(0);
+  expect(hook('session-start', {}, { ...env, MEMORY_DREAM_SESSIONS: '7' }).status).toBe(0);
   await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(existsSync(seen)).toBe(false);
+  expect(existsSync(calls)).toBe(false);
 
   expect(hook('session-start', {}, env).status).toBe(0);
-  for (let i = 0; i < 50 && !existsSync(seen); i++) await new Promise((resolve) => setTimeout(resolve, 100));
-  const call = json(seen);
-  expect(call.dreaming).toBe('1');
-  expect(call.apiKey).toBeNull();
-  expect(call.dir).toBe(dir);
-  const flag = (name: string) => call.args[call.args.indexOf(name) + 1];
-  expect(call.args[0]).toBe('-p');
-  expect(call.args[1]).toContain('dream_begin');
-  expect(flag('--tools')).toBe('');
-  expect(flag('--setting-sources')).toBe('');
-  expect(flag('--allowedTools')).toBe(
-    'mcp__memory__dream_status,mcp__memory__dream_begin,mcp__memory__dream_apply,mcp__memory__dream_abort',
-  );
-  expect(flag('--disallowedTools')).toBe('mcp__memory__rg,mcp__memory__read,mcp__memory__edit');
-  expect(JSON.parse(flag('--mcp-config')).mcpServers.memory.args).toEqual([SERVER]);
-  expect(call.args).toContain('--strict-mcp-config');
-  expect(call.args).toContain('--no-session-persistence');
+  const dreamLog = join(root, 'memory-dream.log');
+  const done = () => existsSync(dreamLog) && readFileSync(dreamLog, 'utf8').includes('dreamed 2020-01-02: 1 added');
+  for (let i = 0; i < 100 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(readFileSync(dreamLog, 'utf8')).toContain('dreamed 2020-01-01: 1 added');
+  expect(done()).toBe(true);
+  expect(json(join(dir, 'night.json')).through).toBe('2020-01-02');
+  expect(readdirSync(join(dir, 'facts')).sort()).toEqual(['2020-01-01-001.md', '2020-01-02-001.md']);
+
+  const runs = readFileSync(calls, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  // One run per day, and one more for the plan the memory refused, told why.
+  expect(runs.map((run) => /# Day: (\S+)/.exec(run.input)?.[1])).toEqual(['2020-01-01', '2020-01-02', '2020-01-02']);
+  expect(runs[2].input).toContain('was refused');
+  for (const run of runs) {
+    const flag = (name: string) => run.args[run.args.indexOf(name) + 1];
+    expect(run.dreaming).toBe('1');
+    expect(run.apiKey).toBeNull();
+    expect(run.args[0]).toBe('-p');
+    // No tools at all: the model only answers with a plan in the plan's schema.
+    expect(flag('--tools')).toBe('');
+    expect(flag('--setting-sources')).toBe('');
+    expect(flag('--system-prompt')).toContain('You are dreaming');
+    expect(JSON.parse(flag('--json-schema')).properties.add.type).toBe('array');
+    expect(run.args).toContain('--strict-mcp-config');
+    expect(run.args).not.toContain('--mcp-config');
+    expect(run.args).toContain('--no-session-persistence');
+  }
 
   // Inside that background dream, the hooks do nothing: it neither logs itself nor starts another dream.
   const inside = hook('prompt', { prompt: 'dream' }, { MEMORY_DIR: dir, MEMORY_DREAMING: '1' });
   expect(inside.status).toBe(0);
   const today = join(dir, 'log', `${new Memory(dir, { git: false }).today()}.jsonl`);
   expect(existsSync(today) ? readFileSync(today, 'utf8') : '').not.toContain('"text":"dream"');
+});
+
+test('hooks: a dream whose plan is refused twice is given up, and its day waits', () => {
+  const root = tempDir();
+  const dir = join(root, 'memory');
+  mkdirSync(dir);
+  new Memory(dir, { git: false, now: () => new Date('2020-01-01T09:00:00') }).log({
+    kind: 'message',
+    speaker: 'owner',
+    text: 'I like tea',
+  });
+  const fake = join(root, 'claude');
+  writeFileSync(
+    fake,
+    `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ is_error: false, structured_output: { add: [{ text: 'x', kind: 'semantic', source: ['log/1999-01-01.jsonl#L1'] }] } }));\n`,
+  );
+  chmodSync(fake, 0o755);
+  const result = spawnSync(process.execPath, [HOOK, 'dream'], {
+    encoding: 'utf8',
+    env: { ...process.env, MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAMING: '' },
+  });
+  expect(result.status).toBe(0);
+  expect(result.stderr).toContain('1999-01-01');
+  expect(existsSync(join(dir, 'night.json'))).toBe(false);
+  expect(existsSync(join(dir, '.night'))).toBe(false);
+  const status = spawnSync(process.execPath, [SERVER, 'dream', 'status', '--dir', dir], { encoding: 'utf8' });
+  expect(JSON.parse(status.stdout)).toMatchObject({ days_waiting: ['2020-01-01'], running: false });
 });

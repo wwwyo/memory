@@ -1,6 +1,6 @@
 // What a dreaming client is given and what it must answer. The memory does not judge a day itself: the client's
 // own model reads the instructions and one day's material, and answers with a plan. The plan's shape is checked
-// by the dream_apply tool's schema, and checkSources makes sure every source is a line of that day's log or an
+// against Plan (`memory dream apply`), and checkSources makes sure every source is a line of that day's log or an
 // episode's source (every fact points back to the raw log) before applyNight touches anything.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -40,7 +40,7 @@ export const Plan = z.strictObject({
 });
 
 export const INSTRUCTIONS = `You are dreaming for a long-term memory that one person (the owner) shares with every AI they use.
-During the day only a raw log grows: what was said, and which memory files the AIs looked at. Now you read one day of that log and decide how the memory changes. You answer with a plan: call dream_apply with the token you were given and the plan.
+During the day only a raw log grows: what was said, and which memory files the AIs looked at. Now you read one day of that log and decide how the memory changes. You answer with a plan: one JSON object, as described below.
 
 The memory:
 - facts: one fact per file, each with a name, a kind and its text. There are no tags: names are written in the text, where a search finds them.

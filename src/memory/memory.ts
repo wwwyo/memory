@@ -63,7 +63,7 @@ export class MemoryError extends Error {}
 export type LogEntry =
   | { kind: 'message'; speaker: string; text: string; client?: string; conversation?: string }
   | { kind: 'tool'; tool: string; args: unknown; files?: string[] }
-  /** A client started a session (an MCP connection). dream_status counts these, so a client can tell how much the memory was used. */
+  /** A client started a session (an MCP connection). `memory dream status` counts these, so a client can tell how much the memory was used. */
   | { kind: 'session'; client?: string };
 
 export interface MemoryOptions {
