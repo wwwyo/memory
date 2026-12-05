@@ -15,7 +15,7 @@
 
 import { daysBetween, FACT_NAME, type Fact, formatFact, isKind, KINDS, type Kind } from '../memory/fact.ts';
 import { AGAIN, EASY, GOOD, HARD, initial, review } from '../memory/fsrs.ts';
-import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, noteLength, PlanRefused } from '../memory/memory.ts';
 
 /** What one night decided. File names are names inside facts/. */
 export interface NightPlan {
@@ -60,17 +60,17 @@ function applyLocked(
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
     const fact = known.get(name);
-    if (!fact) throw new MemoryError(`no such fact: ${name}`);
+    if (!fact) throw new PlanRefused(`no such fact: ${name}`);
     return fact;
   };
   if (plan.memory !== undefined && noteLength(plan.memory) > MEMORY_MAX_CHARS) {
-    throw new MemoryError(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
+    throw new PlanRefused(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
   }
   // Check the whole plan before writing anything, so a bad plan leaves the memory as it was.
   for (const name of [...(plan.used ?? []), ...(plan.overwrite ?? []).map((o) => o.name)]) find(name);
   const rewritten = new Set<string>();
   for (const change of plan.overwrite ?? []) {
-    if (rewritten.has(change.name)) throw new MemoryError(`fact ${change.name} is overwritten twice`);
+    if (rewritten.has(change.name)) throw new PlanRefused(`fact ${change.name} is overwritten twice`);
     rewritten.add(change.name);
     if (change.kind !== undefined) checkKind(change.kind);
     checkSources(change.source);
@@ -79,7 +79,7 @@ function applyLocked(
   for (const fresh of plan.add ?? []) {
     if (fresh.name !== undefined) {
       if (!FACT_NAME.test(fresh.name) || known.has(fresh.name) || named.has(fresh.name)) {
-        throw new MemoryError(`cannot add fact ${fresh.name}`);
+        throw new PlanRefused(`cannot add fact ${fresh.name}`);
       }
       named.add(fresh.name);
     }
@@ -129,7 +129,7 @@ function applyLocked(
   const added: string[] = [];
   for (const fresh of plan.add ?? []) {
     const name = fresh.name ?? freeName(day, known, named);
-    if (!FACT_NAME.test(name) || known.has(name)) throw new MemoryError(`cannot add fact ${name}`);
+    if (!FACT_NAME.test(name) || known.has(name)) throw new PlanRefused(`cannot add fact ${name}`);
     const fact: Fact = {
       name,
       ...initial(fresh.keep ? EASY : GOOD),
@@ -159,14 +159,14 @@ function freeName(day: string, taken: Map<string, Fact>, reserved: Set<string>):
 
 /** Only the three kinds are written; anything else, such as "self", refuses the plan. */
 function checkKind(kind: unknown): void {
-  if (!isKind(kind)) throw new MemoryError(`not a kind: ${JSON.stringify(kind)}; a fact is ${KINDS.join(', ')}`);
+  if (!isKind(kind)) throw new PlanRefused(`not a kind: ${JSON.stringify(kind)}; a fact is ${KINDS.join(', ')}`);
 }
 
 /** A head list is written as [a, b] on one line, so its values cannot hold commas, brackets or line breaks. */
 function checkSources(values: readonly string[] | undefined): void {
   for (const value of values ?? []) {
     if (value.trim() === '' || /[,[\]\r\n]/.test(value))
-      throw new MemoryError(`not a source: ${JSON.stringify(value)}`);
+      throw new PlanRefused(`not a source: ${JSON.stringify(value)}`);
   }
 }
 

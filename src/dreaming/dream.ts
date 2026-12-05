@@ -1,5 +1,5 @@
 // Dreaming, run by a client. The memory defines the procedure and keeps the facts; the client decides when to
-// dream (only it knows where the memory is used) and its own model does the judging. Over MCP the client:
+// dream (only it knows where the memory is used) and its own model does the judging. With the CLI (`memory dream`) the client:
 //
 //   1. reads dreamStatus: when the memory last dreamed, how many sessions have started since, which past days
 //      of raw log are waiting, and whether another dream is running;
@@ -163,7 +163,7 @@ function heldLock(memory: Memory): Lock | undefined {
 function ownLock(memory: Memory, token: string): Lock {
   const lock = heldLock(memory);
   if (lock === undefined || lock.token !== token) {
-    throw new MemoryError('this dream is not running (it ended or was given up); start one with dream_begin');
+    throw new MemoryError('this dream is not running (it ended or was given up); start one with `memory dream begin`');
   }
   return lock;
 }

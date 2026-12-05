@@ -59,11 +59,14 @@ const OLD_USER_STARTER = '# USER\n\nWhat an AI should always know about the owne
 
 export class MemoryError extends Error {}
 
+/** A dream's plan the memory will not apply; nothing was written, and a fixed plan can be applied again. */
+export class PlanRefused extends MemoryError {}
+
 /** One event in the raw log. */
 export type LogEntry =
   | { kind: 'message'; speaker: string; text: string; client?: string; conversation?: string }
   | { kind: 'tool'; tool: string; args: unknown; files?: string[] }
-  /** A client started a session (an MCP connection). dream_status counts these, so a client can tell how much the memory was used. */
+  /** A client started a session (an MCP connection). `memory dream status` counts these, so a client can tell how much the memory was used. */
   | { kind: 'session'; client?: string };
 
 export interface MemoryOptions {

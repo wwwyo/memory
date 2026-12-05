@@ -1,6 +1,6 @@
 # 0004: Dreaming is run by the client
 
-Status: accepted (2026-12-02). Builds on [0002](0002-markdown-memory.md), and changes who runs dreaming: it is no longer a job inside memory.
+Status: accepted (2026-12-02); how a client runs it changed by [0008](0008-dreaming-through-the-cli.md). Builds on [0002](0002-markdown-memory.md), and changes who runs dreaming: it is no longer a job inside memory.
 
 ## Context
 
