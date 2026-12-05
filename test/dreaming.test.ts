@@ -389,3 +389,97 @@ test('dream: only episodes lend their sources; an overwrite may keep its own fac
   });
   expect(memory.facts()[0]?.source).toEqual(['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1']);
 });
+
+test('import: a document is kept as given and dreamed on its own, into dateless facts that cite it', () => {
+  const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['I drink coffee black'] });
+  expect(() => memory.importDocument('loose.md', 'text')).toThrow('not an import name');
+  expect(() => memory.importDocument('notes/../x.md', 'text')).toThrow('not an import name');
+  const page = '# Me\n\nI prefer short answers.\nI drink coffee with milk.\n';
+  expect(memory.importDocument('notes/life/me.md', page)).toEqual({ source: 'import:notes/life/me.md', changed: true });
+  expect(memory.importDocument('notes/life/me.md', page).changed).toBe(false);
+  expect(memory.read('import/notes/life/me.md')).toContain('2\t');
+  expect(dreamStatus(memory)).toMatchObject({ days_waiting: ['2026-12-02'], imports_waiting: ['notes/life/me.md'] });
+
+  const day = beginDream(memory);
+  expect(day.day).toBe('2026-12-02');
+  applyDream(memory, day.token, {
+    add: [{ text: 'The owner drinks coffee black.', kind: 'semantic', source: ['log/2026-12-02.jsonl#L1'] }],
+  });
+
+  const doc = beginDream(memory);
+  expect(doc).toMatchObject({ import: 'notes/life/me.md' });
+  expect(doc.day).toBeUndefined();
+  expect(doc.instructions).toContain('Keep first what tells who the owner is');
+  expect(doc.material).toContain('I prefer short answers.');
+  expect(doc.material).toContain('kind: semantic, date: 2026-12-02\nThe owner drinks coffee black.');
+  const source = ['import:notes/life/me.md'];
+  for (const plan of [
+    { add: [{ text: 'x', kind: 'semantic' as const, source: ['log/2026-12-02.jsonl#L1'] }] },
+    { add: [{ text: 'x', kind: 'semantic' as const, source: ['import:notes/other.md'] }] },
+    { add: [{ text: 'x', kind: 'episodic' as const, source }] },
+    { used: ['2026-12-02-001.md'] },
+    { overwrite: [{ name: '2026-12-02-001.md', text: 'The owner drinks coffee with milk.', source }] },
+  ]) {
+    expect(() => applyDream(memory, doc.token, plan)).toThrow();
+  }
+  const done = applyDream(memory, doc.token, {
+    add: [
+      { text: 'The owner prefers short answers.', kind: 'semantic', source },
+      { text: 'When answering the owner, lead with the answer.', kind: 'procedural', source },
+    ],
+  });
+  expect(done).toMatchObject({ import: 'notes/life/me.md', added: ['notes-001.md', 'notes-002.md'] });
+  expect(done.imports_waiting).toEqual([]);
+  const head = readFileSync(join(dir, 'facts/notes-001.md'), 'utf8');
+  expect(head).not.toContain('date:');
+  expect(parseFact('notes-001.md', head)).toMatchObject({ date: '', source, lastUsed: '2026-12-03' });
+  expect(() => beginDream(memory)).toThrow('nothing to dream');
+
+  memory.importDocument('notes/life/me.md', `${page}I live in Tokyo.\n`);
+  expect(dreamStatus(memory).imports_waiting).toEqual(['notes/life/me.md']);
+  const again = beginDream(memory);
+  expect(again.material).toContain('kind: semantic, imported\nThe owner prefers short answers.');
+  const before = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
+  applyDream(memory, again.token, {
+    overwrite: [{ name: 'notes-001.md', text: 'The owner prefers short answers and lives in Tokyo.', source }],
+  });
+  const after = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
+  expect(after).toEqual({ ...before, text: 'The owner prefers short answers and lives in Tokyo.' });
+  expect(dreamStatus(memory)).toMatchObject({ dreamed_through: '2026-12-02', imports_waiting: [] });
+});
+
+test('import: a day of conversation outweighs an imported fact, and a document changed mid-dream begins again', () => {
+  const { memory, at } = memoryWithLog('2026-12-03', {});
+  memory.importDocument('notes/me.md', 'I drink tea.\n');
+  const doc = beginDream(memory);
+  memory.importDocument('notes/me.md', 'I drink green tea.\n');
+  expect(() => applyDream(memory, doc.token, {})).toThrow('begin again');
+  expect(dreamStatus(memory).running).toBe(false);
+  const fresh = beginDream(memory);
+  applyDream(memory, fresh.token, {
+    add: [{ text: 'The owner drinks green tea.', kind: 'semantic', source: ['import:notes/me.md'] }],
+  });
+
+  memory.log({ kind: 'message', speaker: 'owner', text: 'I stopped drinking tea, only coffee now' });
+  at('2026-12-04T09:00:00');
+  const day = beginDream(memory);
+  expect(day.instructions).toContain('What the owner says in conversation outweighs it');
+  expect(day.material).toContain('kind: semantic, imported\nThe owner drinks green tea.');
+  applyDream(memory, day.token, {
+    overwrite: [
+      { name: 'notes-001.md', text: 'The owner drinks only coffee now.', source: ['log/2026-12-03.jsonl#L1'] },
+    ],
+  });
+  const fact = memory.facts()[0];
+  expect(fact).toMatchObject({ date: '2026-12-03', source: ['import:notes/me.md', 'log/2026-12-03.jsonl#L1'] });
+});
+
+test('import: a document and a folder never share a name, and a file being written is not waiting', () => {
+  const { memory, dir } = memoryWithLog('2026-12-03', {});
+  memory.importDocument('notes/a', 'a\n');
+  expect(() => memory.importDocument('notes/a/b', 'b\n')).toThrow('share a name');
+  memory.importDocument('notes/c/d', 'd\n');
+  expect(() => memory.importDocument('notes/c', 'c\n')).toThrow('share a name');
+  writeFileSync(join(dir, 'import/notes/a.123.tmp'), 'half');
+  expect(memory.imports()).toEqual(['notes/a', 'notes/c/d']);
+});
