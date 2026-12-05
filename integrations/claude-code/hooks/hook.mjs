@@ -10,6 +10,8 @@
 //
 // Settings, all optional, from the environment Claude Code runs in:
 //   MEMORY_DIR              the memory folder (default ~/.memory)
+//   MEMORY_LOG              "off" when the client keeps the conversation in the raw log itself (`memory log`),
+//                           so the prompt and stop hooks do not write it twice
 //   MEMORY_DREAM            "off" to never dream in the background (the dream skill still works)
 //   MEMORY_DREAM_HOURS      hours since the last dream before the next is due (default 24)
 //   MEMORY_DREAM_SESSIONS   sessions since the last dream before the next is due (default 5)
@@ -46,6 +48,7 @@ function memory(args, input) {
 }
 
 function log(speaker, text, input) {
+  if (process.env.MEMORY_LOG === 'off') return;
   if (typeof text !== 'string' || text.trim() === '') return;
   const conversation = typeof input.session_id === 'string' ? input.session_id : undefined;
   memory(['log'], `${JSON.stringify({ speaker, text, client: CLIENT, conversation })}\n`);
