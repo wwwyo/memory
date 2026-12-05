@@ -59,6 +59,9 @@ const OLD_USER_STARTER = '# USER\n\nWhat an AI should always know about the owne
 
 export class MemoryError extends Error {}
 
+/** A dream's plan the memory will not apply; nothing was written, and a fixed plan can be applied again. */
+export class PlanRefused extends MemoryError {}
+
 /** One event in the raw log. */
 export type LogEntry =
   | { kind: 'message'; speaker: string; text: string; client?: string; conversation?: string }

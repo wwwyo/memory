@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { abortDream, applyDream, beginDream, dreamStatus } from '../dreaming/dream.ts';
 import { Plan } from '../dreaming/plan.ts';
 import { buildServer } from '../mcp/server.ts';
-import { Memory } from '../memory/memory.ts';
+import { Memory, PlanRefused } from '../memory/memory.ts';
 import { startHttp } from './http.ts';
 
 const DEFAULT_PORT = 8791;
@@ -31,7 +31,7 @@ const USAGE = `Usage:
                                               JSON Schema, as one JSON object)
   memory dream apply --token <t> [--plan <file>] [--dir <path>]
                                             apply the plan for that day, JSON from the file or stdin; a
-                                              refused plan changes nothing and the dream stays held (exit 1)
+                                              refused plan changes nothing and the dream stays held (exit 3)
   memory dream abort --token <t> [--dir <path>]
                                             give the dream up; its day stays waiting
 
@@ -150,10 +150,10 @@ function dream(memory: Memory, step: string, { token, plan: file, json }: DreamO
     try {
       input = JSON.parse(text);
     } catch {
-      throw new Error(`the plan ${file ? `in ${file}` : 'on stdin'} is not JSON`);
+      throw new PlanRefused(`the plan ${file ? `in ${file}` : 'on stdin'} is not JSON`);
     }
     const plan = Plan.safeParse(input);
-    if (!plan.success) throw new Error(`the plan is refused:\n${z.prettifyError(plan.error)}`);
+    if (!plan.success) throw new PlanRefused(`the plan is refused:\n${z.prettifyError(plan.error)}`);
     const done = applyDream(memory, token, plan.data);
     console.log(JSON.stringify(done, null, 2));
   } else {
@@ -196,5 +196,6 @@ function appendConversation(memory: Memory, input: string): void {
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(`memory: ${(error as Error).message}`);
-  process.exitCode = 1;
+  // A refused plan has its own code, so a client retries only that and gives up on anything else.
+  process.exitCode = error instanceof PlanRefused ? 3 : 1;
 });

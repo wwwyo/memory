@@ -195,7 +195,8 @@ test('CLI: a client dreams with `memory dream`, which MCP does not carry and the
 
   // apply and abort need the token.
   expect(cli(['apply'], '{}').status).toBe(2);
-  // A plan of the wrong shape, not JSON, a kind outside the three, or tags, are refused before memory reads them.
+  // A plan of the wrong shape, not JSON, a kind outside the three, tags, or a source not in that day's log are
+  // refused with their own exit code, so a client retries only a refused plan.
   const tea = { text: 'The owner likes tea.', source: ['log/2020-01-01.jsonl#L1'] };
   for (const plan of [
     JSON.stringify({ delete: ['all'] }),
@@ -203,9 +204,10 @@ test('CLI: a client dreams with `memory dream`, which MCP does not carry and the
     ...[{ ...tea, kind: 'self' }, { ...tea }, { ...tea, kind: 'semantic', about: ['owner'] }].map((add) =>
       JSON.stringify({ add: [add] }),
     ),
+    JSON.stringify({ add: [{ ...tea, kind: 'semantic', source: ['log/2020-01-01.jsonl#L99'] }] }),
   ]) {
     const refused = cli(['apply', '--token', token], plan);
-    expect(refused.status).toBe(1);
+    expect(refused.status).toBe(3);
     expect(refused.stderr).toMatch(/plan/);
   }
   expect(readdirSync(join(dir, 'facts'))).toEqual([]);

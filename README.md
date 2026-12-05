@@ -122,11 +122,11 @@ Each line is appended as said, with the time; `memory` prints where it went (`lo
 
 ### Dream
 
-Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. `memory` defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through the CLI. Dreaming is not part of a conversation, so it is not an MCP tool: a client does not carry it into every conversation.
+Dreaming reads each day of raw log not dreamed yet, up to yesterday, and writes facts. Today's log waits for a later dream. `memory` defines how to dream and checks the result; it does not start a model or run on a schedule. Your client runs it, when it decides to, with its own model, through the CLI. Dreaming is not part of a conversation, so it is not an MCP tool: a client does not carry it into every conversation. Below, `memory` stands for `node /absolute/path/to/memory/src/local/main.ts`.
 
 1. `memory dream status` says when the memory last dreamed, how many sessions have started since (each MCP connection a client makes is one session), which past days are waiting, and whether another dream is running. Your client decides from this whether to dream now, for example once a day after enough use.
 2. `memory dream begin` holds the dream and prints the oldest waiting day: a token, the instructions, and the day's material (the raw log with the line references to cite, `MEMORY.md` and the facts). With `--json` it prints one JSON object that also holds the plan's JSON Schema, for a client that asks its model for structured output.
-3. Your client's model judges the day, and `memory dream apply --token <token>` takes its plan as JSON on stdin (or `--plan <file>`). `memory` checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing (exit 1, the reason on stderr), and the client can fix it and apply again, or give up with `memory dream abort --token <token>`.
+3. Your client's model judges the day, and `memory dream apply --token <token>` takes its plan as JSON on stdin (or `--plan <file>`). `memory` checks the whole plan before writing anything: its shape, the fact names, and that every source is a line of that day's log. A refused plan changes nothing (exit 3, the reason on stderr; any other failure exits 1), and the client can fix it and apply again, or give up with `memory dream abort --token <token>`.
 4. While days are waiting, it begins the next.
 
 `memory notes` prints MEMORY.md, for a client that puts it in context before a conversation starts.

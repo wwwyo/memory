@@ -35,13 +35,18 @@ function memoryDir() {
 
 function memory(args, input) {
   const result = spawnSync(process.execPath, [SERVER, ...args], { input, encoding: 'utf8', maxBuffer: 256 << 20 });
-  if (result.status !== 0)
-    throw new MemoryRefused(`memory ${args.join(' ')}: ${result.stderr || result.error?.message}`);
+  if (result.status !== 0) {
+    const message = `memory ${args.join(' ')}: ${result.stderr || result.error?.message}`;
+    throw result.status === PLAN_REFUSED ? new PlanRefused(message) : new Error(message);
+  }
   return result.stdout;
 }
 
-/** The memory's CLI said no, e.g. to a plan; its message says why. */
-class MemoryRefused extends Error {}
+/** `memory dream apply` exits with this when it refuses the plan; anything else is not the plan's fault. */
+const PLAN_REFUSED = 3;
+
+/** The memory refused a plan and wrote nothing; its message says why. */
+class PlanRefused extends Error {}
 
 function log(speaker, text, input) {
   if (process.env.MEMORY_LOG === 'off') return;
@@ -152,7 +157,7 @@ export function dream() {
           );
           break;
         } catch (error) {
-          if (!(error instanceof MemoryRefused) || attempt > 0) throw error;
+          if (!(error instanceof PlanRefused) || attempt > 0) throw error;
           refused = error.message;
         }
       }

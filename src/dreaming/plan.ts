@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { KINDS } from '../memory/fact.ts';
-import { MEMORY_MAX_CHARS, type Memory, MemoryError, noteLength } from '../memory/memory.ts';
+import { MEMORY_MAX_CHARS, type Memory, noteLength, PlanRefused } from '../memory/memory.ts';
 import type { NightPlan } from './night.ts';
 
 /** How much of the memory's facts go into one day's material, at most (characters). */
@@ -87,8 +87,8 @@ export function checkSources(memory: Memory, day: string, plan: NightPlan): void
   }
 }
 
-function cited(source: string, day: string): MemoryError {
-  return new MemoryError(`the plan cites ${JSON.stringify(source)}, not a line of ${day} or a source of an episode`);
+function cited(source: string, day: string): PlanRefused {
+  return new PlanRefused(`the plan cites ${JSON.stringify(source)}, not a line of ${day} or a source of an episode`);
 }
 
 function logLines(memory: Memory, day: string): string[] {

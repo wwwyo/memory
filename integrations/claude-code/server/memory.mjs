@@ -29107,6 +29107,8 @@ var OLD_USER = "USER.md";
 var OLD_USER_STARTER = "# USER\n\nWhat an AI should always know about the owner. Rewritten when the memory dreams.\n";
 var MemoryError = class extends Error {
 };
+var PlanRefused = class extends MemoryError {
+};
 var Memory = class {
   dir;
   now;
@@ -29410,16 +29412,16 @@ function applyLocked(memory, plan, day, read, files) {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name) => {
     const fact = known.get(name);
-    if (!fact) throw new MemoryError(`no such fact: ${name}`);
+    if (!fact) throw new PlanRefused(`no such fact: ${name}`);
     return fact;
   };
   if (plan.memory !== void 0 && noteLength(plan.memory) > MEMORY_MAX_CHARS) {
-    throw new MemoryError(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
+    throw new PlanRefused(`MEMORY.md holds at most ${MEMORY_MAX_CHARS} characters`);
   }
   for (const name of [...plan.used ?? [], ...(plan.overwrite ?? []).map((o) => o.name)]) find(name);
   const rewritten = /* @__PURE__ */ new Set();
   for (const change of plan.overwrite ?? []) {
-    if (rewritten.has(change.name)) throw new MemoryError(`fact ${change.name} is overwritten twice`);
+    if (rewritten.has(change.name)) throw new PlanRefused(`fact ${change.name} is overwritten twice`);
     rewritten.add(change.name);
     if (change.kind !== void 0) checkKind(change.kind);
     checkSources(change.source);
@@ -29428,7 +29430,7 @@ function applyLocked(memory, plan, day, read, files) {
   for (const fresh of plan.add ?? []) {
     if (fresh.name !== void 0) {
       if (!FACT_NAME.test(fresh.name) || known.has(fresh.name) || named.has(fresh.name)) {
-        throw new MemoryError(`cannot add fact ${fresh.name}`);
+        throw new PlanRefused(`cannot add fact ${fresh.name}`);
       }
       named.add(fresh.name);
     }
@@ -29475,7 +29477,7 @@ function applyLocked(memory, plan, day, read, files) {
   const added = [];
   for (const fresh of plan.add ?? []) {
     const name = fresh.name ?? freeName(day, known, named);
-    if (!FACT_NAME.test(name) || known.has(name)) throw new MemoryError(`cannot add fact ${name}`);
+    if (!FACT_NAME.test(name) || known.has(name)) throw new PlanRefused(`cannot add fact ${name}`);
     const fact = {
       name,
       ...initial(fresh.keep ? EASY : GOOD),
@@ -29502,12 +29504,12 @@ function freeName(day, taken, reserved) {
   }
 }
 function checkKind(kind) {
-  if (!isKind(kind)) throw new MemoryError(`not a kind: ${JSON.stringify(kind)}; a fact is ${KINDS.join(", ")}`);
+  if (!isKind(kind)) throw new PlanRefused(`not a kind: ${JSON.stringify(kind)}; a fact is ${KINDS.join(", ")}`);
 }
 function checkSources(values) {
   for (const value of values ?? []) {
     if (value.trim() === "" || /[,[\]\r\n]/.test(value))
-      throw new MemoryError(`not a source: ${JSON.stringify(value)}`);
+      throw new PlanRefused(`not a source: ${JSON.stringify(value)}`);
   }
 }
 function later(a, b) {
@@ -29582,7 +29584,7 @@ function checkSources2(memory, day, plan) {
   }
 }
 function cited(source, day) {
-  return new MemoryError(`the plan cites ${JSON.stringify(source)}, not a line of ${day} or a source of an episode`);
+  return new PlanRefused(`the plan cites ${JSON.stringify(source)}, not a line of ${day} or a source of an episode`);
 }
 function logLines(memory, day) {
   const path = join2(memory.dir, "log", `${day}.jsonl`);
@@ -38895,7 +38897,7 @@ var USAGE = `Usage:
                                               JSON Schema, as one JSON object)
   memory dream apply --token <t> [--plan <file>] [--dir <path>]
                                             apply the plan for that day, JSON from the file or stdin; a
-                                              refused plan changes nothing and the dream stays held (exit 1)
+                                              refused plan changes nothing and the dream stays held (exit 3)
   memory dream abort --token <t> [--dir <path>]
                                             give the dream up; its day stays waiting
 
@@ -38987,10 +38989,10 @@ function dream(memory, step, { token, plan: file2, json: json2 }) {
     try {
       input2 = JSON.parse(text);
     } catch {
-      throw new Error(`the plan ${file2 ? `in ${file2}` : "on stdin"} is not JSON`);
+      throw new PlanRefused(`the plan ${file2 ? `in ${file2}` : "on stdin"} is not JSON`);
     }
     const plan = Plan.safeParse(input2);
-    if (!plan.success) throw new Error(`the plan is refused:
+    if (!plan.success) throw new PlanRefused(`the plan is refused:
 ${external_exports.prettifyError(plan.error)}`);
     const done = applyDream(memory, token, plan.data);
     console.log(JSON.stringify(done, null, 2));
@@ -39027,5 +39029,5 @@ function appendConversation(memory, input2) {
 }
 main(process.argv.slice(2)).catch((error62) => {
   console.error(`memory: ${error62.message}`);
-  process.exitCode = 1;
+  process.exitCode = error62 instanceof PlanRefused ? 3 : 1;
 });
