@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -195,4 +195,19 @@ test('local HTTP answers 413 to a body over the limit instead of dropping the co
     body: 'x'.repeat(2 * 1024 * 1024),
   });
   expect(res.status).toBe(413);
+});
+
+test('memory import keeps a document from a file or stdin under import/, once', () => {
+  const dir = tempDir();
+  const run = (args: string[], input?: string) =>
+    spawnSync(process.execPath, [MAIN, 'import', ...args, '--dir', dir], { input, encoding: 'utf8' });
+  const first = run(['wiki/me.md'], 'I like tea.\n');
+  expect(first.status).toBe(0);
+  expect(JSON.parse(first.stdout)).toEqual({ source: 'import:wiki/me.md', changed: true });
+  expect(readFileSync(join(dir, 'import/wiki/me.md'), 'utf8')).toBe('I like tea.\n');
+  const file = join(dir, 'page.md');
+  writeFileSync(file, 'I like tea.\n');
+  expect(JSON.parse(run(['wiki/me.md', '--file', file]).stdout).changed).toBe(false);
+  expect(run(['me.md'], 'x').status).toBe(1);
+  expect(run([], 'x').status).toBe(2);
 });

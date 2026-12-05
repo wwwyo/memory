@@ -42,12 +42,14 @@ export interface NightOptions {
   read?: () => string[];
   /** Files written in the same lock and the same commit, so a day's progress is recorded with its facts. */
   files?: Record<string, string>;
+  /** The plan is for an imported document, not a day: new facts get no date and are named <origin>-NNN.md. */
+  imported?: string;
 }
 
 /** Apply one day's plan. The whole plan is checked before anything is written. */
 export function applyNight(memory: Memory, plan: NightPlan, options: NightOptions = {}): NightResult {
-  const { day = memory.today(), read = () => [], files = {} } = options;
-  return memory.locked(() => applyLocked(memory, plan, day, read(), files));
+  const { day = memory.today(), read = () => [], files = {}, imported } = options;
+  return memory.locked(() => applyLocked(memory, plan, day, read(), files, imported));
 }
 
 function applyLocked(
@@ -56,6 +58,7 @@ function applyLocked(
   day: string,
   read: string[],
   files: Record<string, string>,
+  imported: string | undefined,
 ): NightResult {
   const known = new Map(memory.facts().map((fact) => [fact.name, fact]));
   const find = (name: string): Fact => {
@@ -128,13 +131,13 @@ function applyLocked(
   }
   const added: string[] = [];
   for (const fresh of plan.add ?? []) {
-    const name = fresh.name ?? freeName(day, known, named);
+    const name = fresh.name ?? freeName(imported?.split('/')[0] ?? day, known, named);
     if (!FACT_NAME.test(name) || known.has(name)) throw new PlanRefused(`cannot add fact ${name}`);
     const fact: Fact = {
       name,
       ...initial(fresh.keep ? EASY : GOOD),
       kind: fresh.kind,
-      date: day,
+      date: imported === undefined ? day : '',
       source: fresh.source,
       lastUsed: day,
       text: fresh.text,
@@ -146,13 +149,13 @@ function applyLocked(
   if (plan.memory !== undefined) writes.push(['MEMORY.md', withNewline(plan.memory)]);
   writes.push(...Object.entries(files));
   memory.writeAll(writes);
-  memory.commit(`memory: dreaming ${day}`);
+  memory.commit(`memory: dreaming ${imported ?? day}`);
   return { graded, overwritten: overwritten.size, added };
 }
 
-function freeName(day: string, taken: Map<string, Fact>, reserved: Set<string>): string {
+function freeName(prefix: string, taken: Map<string, Fact>, reserved: Set<string>): string {
   for (let i = 1; ; i++) {
-    const name = `${day}-${String(i).padStart(3, '0')}.md`;
+    const name = `${prefix}-${String(i).padStart(3, '0')}.md`;
     if (!taken.has(name) && !reserved.has(name)) return name;
   }
 }

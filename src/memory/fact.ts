@@ -33,7 +33,7 @@ export interface Fact extends Strength {
   name: string;
   /** Which of the three kinds of memory it is. */
   kind: Kind;
-  /** The day it was first written (YYYY-MM-DD). */
+  /** The day it was first written (YYYY-MM-DD); empty for a fact from an imported document, which has no date. */
   date: string;
   /** Where it came from, usually raw log lines such as "log/2026-12-02.jsonl#L14". */
   source: string[];
@@ -76,7 +76,7 @@ export function formatFact(fact: Fact): string {
   return [
     '---',
     `kind: ${fact.kind}`,
-    `date: ${fact.date}`,
+    ...(fact.date ? [`date: ${fact.date}`] : []),
     `source: [${fact.source.join(', ')}]`,
     `S: ${round(fact.s)}`,
     `D: ${round(fact.d)}`,
@@ -85,6 +85,10 @@ export function formatFact(fact: Fact): string {
     fact.text,
     '',
   ].join('\n');
+}
+
+export function fromImportOnly(fact: Pick<Fact, 'source'>): boolean {
+  return fact.source.length > 0 && fact.source.every((source) => source.startsWith('import:'));
 }
 
 /** How likely the fact can be recalled on this day (0..1). Facts sort by this, highest first. */
