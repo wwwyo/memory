@@ -94,7 +94,7 @@ MCP サーバー（1 ファイルに bundle したもの）、hook、skill が�
 - **毎回の発言と返答:** 生ログに足す。dreaming が、返答がどの事実に頼ったかを判断できるように。
 - **`/memory:dream`:** いまのセッションで、すぐ dream する。
 
-設定は Claude Code が動く環境から読む。どれも任意: `MEMORY_DIR`（記憶のフォルダ）、`MEMORY_DREAM=off`（裏で dream しない）、`MEMORY_DREAM_HOURS` と `MEMORY_DREAM_SESSIONS`（dream の時期）、`MEMORY_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
+設定は Claude Code が動く環境から読む。どれも任意: `MEMORY_DIR`（記憶のフォルダ）、`MEMORY_LOG=off`（会話はクライアントが `memory log` で自分で生ログに書くので、フックは書かない）、`MEMORY_DREAM=off`（裏で dream しない）、`MEMORY_DREAM_HOURS` と `MEMORY_DREAM_SESSIONS`（dream の時期）、`MEMORY_CLAUDE`（`claude` コマンド。必要なら絶対パス）。
 
 ### または 127.0.0.1 の HTTP で
 

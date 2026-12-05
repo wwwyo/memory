@@ -133,6 +133,14 @@ test('hooks: the owner and the reply go into the raw log, from the input or the 
   ]);
 });
 
+test('hooks: with MEMORY_LOG=off the client keeps the conversation itself, and the hooks write none of it', () => {
+  const dir = tempDir();
+  const env = { MEMORY_DIR: dir, MEMORY_LOG: 'off' };
+  expect(hook('prompt', { session_id: 's1', prompt: 'トマトに毎朝水をやる' }, env).status).toBe(0);
+  expect(hook('stop', { session_id: 's1', last_assistant_message: 'わかりました' }, env).status).toBe(0);
+  expect(existsSync(join(dir, 'log'))).toBe(false);
+});
+
 test('hooks: a session starts with MEMORY.md in context', () => {
   const dir = tempDir();
   new Memory(dir, { git: false }).edit('MEMORY.md', '', '- 猫の名前はモチ');

@@ -92,7 +92,7 @@ It brings the MCP server (bundled into one file), hooks and a skill:
 - **Each prompt and each reply:** appended to the raw log, so dreaming can tell which facts a reply relied on.
 - **`/memory:dream`:** dream now, in the current session.
 
-Settings come from the environment Claude Code runs in, all optional: `MEMORY_DIR` (the memory folder), `MEMORY_DREAM=off` (never dream in the background), `MEMORY_DREAM_HOURS` and `MEMORY_DREAM_SESSIONS` (when it is due), and `MEMORY_CLAUDE` (the `claude` command, as an absolute path if needed).
+Settings come from the environment Claude Code runs in, all optional: `MEMORY_DIR` (the memory folder), `MEMORY_LOG=off` (the client keeps the conversation in the raw log itself with `memory log`, so the hooks leave it out), `MEMORY_DREAM=off` (never dream in the background), `MEMORY_DREAM_HOURS` and `MEMORY_DREAM_SESSIONS` (when it is due), and `MEMORY_CLAUDE` (the `claude` command, as an absolute path if needed).
 
 ### Or over HTTP on 127.0.0.1
 
