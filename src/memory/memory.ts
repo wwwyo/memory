@@ -315,6 +315,11 @@ export class Memory {
     const source = `${IMPORT_SOURCE}${name}`;
     return this.locked(() => {
       const path = join(this.dir, IMPORT_DIR, name);
+      const blocked = name
+        .split('/')
+        .map((_, i, parts) => join(this.dir, IMPORT_DIR, ...parts.slice(0, i + 1)))
+        .some((at, i, all) => existsSync(at) && statSync(at).isDirectory() === (i === all.length - 1));
+      if (blocked) throw new MemoryError(`cannot import ${name}: a document and a folder would share a name`);
       if (existsSync(path) && readFileSync(path, 'utf8') === text) return { source, changed: false };
       mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
       this.write(`${IMPORT_DIR}/${name}`, text);
@@ -328,7 +333,7 @@ export class Memory {
     if (!existsSync(root)) return [];
     return readdirSync(root, { recursive: true, encoding: 'utf8' })
       .map((path) => path.split(sep).join('/'))
-      .filter((name) => IMPORT_NAME.test(name) && statSync(join(root, name)).isFile())
+      .filter((name) => IMPORT_NAME.test(name) && !name.endsWith('.tmp') && statSync(join(root, name)).isFile())
       .sort();
   }
 

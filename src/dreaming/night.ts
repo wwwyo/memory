@@ -119,12 +119,20 @@ function applyLocked(
   }
   for (const change of plan.overwrite ?? []) {
     const fact = find(change.name);
-    writeFact({
+    const rewrite = {
       ...fact,
-      ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
       kind: change.kind ?? fact.kind,
       source: [...new Set([...fact.source, ...(change.source ?? [])])],
+    };
+    if (imported !== undefined) {
+      writeFact(rewrite);
+      continue;
+    }
+    writeFact({
+      ...rewrite,
+      ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
+      date: fact.date || day,
       lastUsed: later(fact.lastUsed, day),
     });
     graded++;

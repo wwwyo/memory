@@ -29306,6 +29306,8 @@ ${section}`);
     const source = `${IMPORT_SOURCE}${name}`;
     return this.locked(() => {
       const path = join(this.dir, IMPORT_DIR, name);
+      const blocked = name.split("/").map((_, i, parts) => join(this.dir, IMPORT_DIR, ...parts.slice(0, i + 1))).some((at, i, all) => existsSync(at) && statSync(at).isDirectory() === (i === all.length - 1));
+      if (blocked) throw new MemoryError(`cannot import ${name}: a document and a folder would share a name`);
       if (existsSync(path) && readFileSync(path, "utf8") === text) return { source, changed: false };
       mkdirSync(join(path, ".."), { recursive: true, mode: 448 });
       this.write(`${IMPORT_DIR}/${name}`, text);
@@ -29316,7 +29318,7 @@ ${section}`);
   imports() {
     const root = join(this.dir, IMPORT_DIR);
     if (!existsSync(root)) return [];
-    return readdirSync(root, { recursive: true, encoding: "utf8" }).map((path) => path.split(sep).join("/")).filter((name) => IMPORT_NAME.test(name) && statSync(join(root, name)).isFile()).sort();
+    return readdirSync(root, { recursive: true, encoding: "utf8" }).map((path) => path.split(sep).join("/")).filter((name) => IMPORT_NAME.test(name) && !name.endsWith(".tmp") && statSync(join(root, name)).isFile()).sort();
   }
   imported(name) {
     if (!IMPORT_NAME.test(name) || !this.imports().includes(name)) throw new MemoryError(`no such import: ${name}`);
@@ -29498,12 +29500,20 @@ function applyLocked(memory, plan, day, read, files, imported) {
   }
   for (const change of plan.overwrite ?? []) {
     const fact = find(change.name);
-    writeFact({
+    const rewrite = {
       ...fact,
-      ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
       text: change.text,
       kind: change.kind ?? fact.kind,
-      source: [.../* @__PURE__ */ new Set([...fact.source, ...change.source ?? []])],
+      source: [.../* @__PURE__ */ new Set([...fact.source, ...change.source ?? []])]
+    };
+    if (imported !== void 0) {
+      writeFact(rewrite);
+      continue;
+    }
+    writeFact({
+      ...rewrite,
+      ...review(fact, daysBetween(fact.lastUsed, day), AGAIN),
+      date: fact.date || day,
       lastUsed: later(fact.lastUsed, day)
     });
     graded++;

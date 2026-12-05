@@ -439,10 +439,12 @@ test('import: a document is kept as given and dreamed on its own, into dateless 
   expect(dreamStatus(memory).imports_waiting).toEqual(['notes/life/me.md']);
   const again = beginDream(memory);
   expect(again.material).toContain('kind: semantic, imported\nThe owner prefers short answers.');
+  const before = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
   applyDream(memory, again.token, {
     overwrite: [{ name: 'notes-001.md', text: 'The owner prefers short answers and lives in Tokyo.', source }],
   });
-  expect(parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8')).text).toContain('Tokyo');
+  const after = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
+  expect(after).toEqual({ ...before, text: 'The owner prefers short answers and lives in Tokyo.' });
   expect(dreamStatus(memory)).toMatchObject({ dreamed_through: '2026-12-02', imports_waiting: [] });
 });
 
@@ -469,5 +471,15 @@ test('import: a day of conversation outweighs an imported fact, and a document c
     ],
   });
   const fact = memory.facts()[0];
-  expect(fact?.source).toEqual(['import:notes/me.md', 'log/2026-12-03.jsonl#L1']);
+  expect(fact).toMatchObject({ date: '2026-12-03', source: ['import:notes/me.md', 'log/2026-12-03.jsonl#L1'] });
+});
+
+test('import: a document and a folder never share a name, and a file being written is not waiting', () => {
+  const { memory, dir } = memoryWithLog('2026-12-03', {});
+  memory.importDocument('notes/a', 'a\n');
+  expect(() => memory.importDocument('notes/a/b', 'b\n')).toThrow('share a name');
+  memory.importDocument('notes/c/d', 'd\n');
+  expect(() => memory.importDocument('notes/c', 'c\n')).toThrow('share a name');
+  writeFileSync(join(dir, 'import/notes/a.123.tmp'), 'half');
+  expect(memory.imports()).toEqual(['notes/a', 'notes/c/d']);
 });
