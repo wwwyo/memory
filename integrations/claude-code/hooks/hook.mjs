@@ -6,9 +6,10 @@
 //   prompt         appends what the owner said to the raw log
 //   stop           appends the reply to the raw log, so dreaming can tell which facts a reply relied on
 //   dream          dreams every waiting day, one at a time (what session-start starts in the background)
-//   import <origin> <file>...
-//                  dreams documents from elsewhere, one at a time, into facts that cite import:<origin>/<file>
-//                  (the memory keeps no copy); a file dreamed before with the same text is skipped
+//   import <origin> <file or folder>...
+//                  run by hand: dreams documents from elsewhere, one at a time, into facts that cite
+//                  import:<origin>/<file> (the memory keeps no copy). A folder gives its Markdown and text files,
+//                  leaving out hidden ones and what Git ignores; a file dreamed before with the same text is skipped
 //
 // A hook never stops the session: whatever goes wrong is written to stderr and the hook exits 0 (import, run by
 // hand, exits 1).
@@ -23,7 +24,7 @@
 //   MEMORY_CLAUDE           the claude command to dream with (default "claude"; an absolute path if needed)
 
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
@@ -160,10 +161,11 @@ export function dream() {
   }
 }
 
-/** Dream each file as a document from elsewhere, named <origin>/<file> as given, one at a time. */
-export function importDocuments(origin, files) {
-  if (!origin || files.length === 0) throw new Error('give an origin and the files: import <origin> <file>...');
-  for (const file of files) {
+/** Dream each file, and each document in each folder, as a document from elsewhere named <origin>/<path>, one at a time. */
+export function importDocuments(origin, paths) {
+  if (!origin || paths.length === 0)
+    throw new Error('give an origin and the files: import <origin> <file or folder>...');
+  for (const file of documents(paths)) {
     const name = `${origin}/${file.replace(/^\.\//, '')}`;
     let start;
     try {
@@ -175,6 +177,35 @@ export function importDocuments(origin, files) {
     }
     dreamHeld(start, `import:${name}`);
   }
+}
+
+const DOCUMENT = /\.(md|markdown|txt)$/i;
+
+/** The files given, and in each folder given its Markdown and text files, without hidden ones or what Git ignores. */
+export function documents(paths) {
+  const found = [];
+  const walk = (path) => {
+    for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name.startsWith('.')) continue;
+      const child = join(path, entry.name);
+      if (entry.isDirectory()) walk(child);
+      else if (entry.isFile() && DOCUMENT.test(entry.name)) found.push(child);
+    }
+  };
+  const given = [];
+  for (const raw of paths) {
+    const path = raw.replace(/^\.\//, '').replace(/\/+$/, '');
+    if (statSync(path).isDirectory()) walk(path);
+    else given.push(path);
+  }
+  const ignored = gitIgnored(found);
+  return [...given, ...found.filter((file) => !ignored.has(file))];
+}
+
+function gitIgnored(files) {
+  if (files.length === 0) return new Set();
+  const result = spawnSync('git', ['check-ignore', '--stdin', '-z'], { input: files.join('\0'), encoding: 'utf8' });
+  return new Set(result.status === 0 ? result.stdout.split('\0').filter(Boolean) : []);
 }
 
 /** Judge the held day or document and apply the plan; a refused plan is judged once more, then given up. */
