@@ -1,11 +1,20 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, expect, test } from 'vitest';
-import { AlreadyDreamed, abortDream, applyDream, beginDream, daysToDream, dreamStatus } from '../src/dreaming/dream.ts';
+import { abortDream, applyDream, beginDream, daysToDream, dreamStatus } from '../src/dreaming/dream.ts';
 import { parseFact } from '../src/memory/fact.ts';
 import { Memory } from '../src/memory/memory.ts';
 
@@ -390,13 +399,26 @@ test('dream: only episodes lend their sources; an overwrite may keep its own fac
   expect(memory.facts()[0]?.source).toEqual(['log/2026-12-01.jsonl#L1', 'log/2026-12-02.jsonl#L1']);
 });
 
-test('import: a document the client brings is dreamed on its own into dateless facts that cite it, and not kept', () => {
+test('import: documents of a file or folder are dreamed one at a time into dateless facts that cite them, and not kept', () => {
   const { dir, memory } = memoryWithLog('2026-12-03', { '2026-12-02': ['I drink coffee black'] });
+  const pages = join(dir, '..', 'pages');
+  mkdirSync(join(pages, 'life', '.hidden'), { recursive: true });
   const page = '# Me\n\nI prefer short answers.\nI drink coffee with milk.\n';
-  expect(() => beginDream(memory, { name: 'loose.md', text: page })).toThrow('not an import name');
-  expect(() => beginDream(memory, { name: 'notes/../x.md', text: page })).toThrow('not an import name');
-  expect(() => beginDream(memory, { name: 'notes/me.md', text: ' \n' })).toThrow('nothing to dream');
-  expect(dreamStatus(memory).running).toBe(false);
+  writeFileSync(join(pages, 'life', 'me.md'), page);
+  writeFileSync(join(pages, 'life', 'empty.md'), ' \n');
+  writeFileSync(join(pages, 'life', 'secret.local.md'), 'Kept out by Git.\n');
+  writeFileSync(join(pages, 'life', 'photo.png'), 'not a page');
+  writeFileSync(join(pages, 'life', '.hidden', 'x.md'), 'Hidden.\n');
+  writeFileSync(join(pages, 'tea.txt'), 'I like tea.\n');
+  writeFileSync(join(pages, '.gitignore'), '*.local.*\n');
+  spawnSync('git', ['init', '-q'], { cwd: pages });
+  const source = { origin: 'notes', from: pages };
+  expect(dreamStatus(memory, source).documents_waiting).toEqual(['notes/life/me.md', 'notes/tea.txt']);
+  expect(dreamStatus(memory, { origin: 'notes', from: join(pages, 'tea.txt') }).documents_waiting).toEqual([
+    'notes/tea.txt',
+  ]);
+  expect(dreamStatus(memory).documents_waiting).toBeUndefined();
+  expect(() => dreamStatus(memory, { origin: 'notes', from: join(pages, 'none') })).toThrow('no such file');
 
   const day = beginDream(memory);
   expect(day.day).toBe('2026-12-02');
@@ -404,26 +426,26 @@ test('import: a document the client brings is dreamed on its own into dateless f
     add: [{ text: 'The owner drinks coffee black.', kind: 'semantic', source: ['log/2026-12-02.jsonl#L1'] }],
   });
 
-  const doc = beginDream(memory, { name: 'notes/life/me.md', text: page });
+  const doc = beginDream(memory, source);
   expect(doc).toMatchObject({ import: 'notes/life/me.md' });
   expect(doc.day).toBeUndefined();
   expect(doc.instructions).toContain('Keep first what tells who the owner is');
   expect(doc.material).toContain('I prefer short answers.');
   expect(doc.material).toContain('kind: semantic, date: 2026-12-02\nThe owner drinks coffee black.');
-  const source = ['import:notes/life/me.md'];
+  const cites = ['import:notes/life/me.md'];
   for (const plan of [
     { add: [{ text: 'x', kind: 'semantic' as const, source: ['log/2026-12-02.jsonl#L1'] }] },
     { add: [{ text: 'x', kind: 'semantic' as const, source: ['import:notes/other.md'] }] },
-    { add: [{ text: 'x', kind: 'episodic' as const, source }] },
+    { add: [{ text: 'x', kind: 'episodic' as const, source: cites }] },
     { used: ['2026-12-02-001.md'] },
-    { overwrite: [{ name: '2026-12-02-001.md', text: 'The owner drinks coffee with milk.', source }] },
+    { overwrite: [{ name: '2026-12-02-001.md', text: 'The owner drinks coffee with milk.', source: cites }] },
   ]) {
     expect(() => applyDream(memory, doc.token, plan)).toThrow();
   }
   const done = applyDream(memory, doc.token, {
     add: [
-      { text: 'The owner prefers short answers.', kind: 'semantic', source },
-      { text: 'When answering the owner, lead with the answer.', kind: 'procedural', source },
+      { text: 'The owner prefers short answers.', kind: 'semantic', source: cites },
+      { text: 'When answering the owner, lead with the answer.', kind: 'procedural', source: cites },
     ],
   });
   expect(done).toMatchObject({ import: 'notes/life/me.md', added: ['notes-001.md', 'notes-002.md'] });
@@ -431,15 +453,20 @@ test('import: a document the client brings is dreamed on its own into dateless f
   expect(() => memory.read('import/notes/life/me.md')).toThrow('no such file');
   const head = readFileSync(join(dir, 'facts/notes-001.md'), 'utf8');
   expect(head).not.toContain('date:');
-  expect(parseFact('notes-001.md', head)).toMatchObject({ date: '', source, lastUsed: '2026-12-03' });
-  expect(() => beginDream(memory, { name: 'notes/life/me.md', text: page })).toThrow(AlreadyDreamed);
+  expect(parseFact('notes-001.md', head)).toMatchObject({ date: '', source: cites, lastUsed: '2026-12-03' });
+  expect(dreamStatus(memory, source).documents_waiting).toEqual(['notes/tea.txt']);
+  applyDream(memory, beginDream(memory, source).token, {});
+  expect(dreamStatus(memory, source).documents_waiting).toEqual([]);
+  expect(() => beginDream(memory, source)).toThrow('nothing to dream');
   expect(dreamStatus(memory).running).toBe(false);
 
-  const again = beginDream(memory, { name: 'notes/life/me.md', text: `${page}I live in Tokyo.\n` });
+  writeFileSync(join(pages, 'life', 'me.md'), `${page}I live in Tokyo.\n`);
+  expect(dreamStatus(memory, source).documents_waiting).toEqual(['notes/life/me.md']);
+  const again = beginDream(memory, source);
   expect(again.material).toContain('kind: semantic, imported\nThe owner prefers short answers.');
   const before = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
   applyDream(memory, again.token, {
-    overwrite: [{ name: 'notes-001.md', text: 'The owner prefers short answers and lives in Tokyo.', source }],
+    overwrite: [{ name: 'notes-001.md', text: 'The owner prefers short answers and lives in Tokyo.', source: cites }],
   });
   const after = parseFact('notes-001.md', readFileSync(join(dir, 'facts/notes-001.md'), 'utf8'));
   expect(after).toEqual({ ...before, text: 'The owner prefers short answers and lives in Tokyo.' });
@@ -448,7 +475,9 @@ test('import: a document the client brings is dreamed on its own into dateless f
 
 test('import: a day of conversation outweighs an imported fact', () => {
   const { memory, at } = memoryWithLog('2026-12-03', {});
-  const fresh = beginDream(memory, { name: 'notes/me.md', text: 'I drink green tea.\n' });
+  const file = join(memory.dir, '..', 'me.md');
+  writeFileSync(file, 'I drink green tea.\n');
+  const fresh = beginDream(memory, { origin: 'notes', from: file });
   applyDream(memory, fresh.token, {
     add: [{ text: 'The owner drinks green tea.', kind: 'semantic', source: ['import:notes/me.md'] }],
   });

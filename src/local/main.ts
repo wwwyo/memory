@@ -6,14 +6,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import {
-  AlreadyDreamed,
-  abortDream,
-  applyDream,
-  beginDream,
-  dreamStatus,
-  type ImportedDocument,
-} from '../dreaming/dream.ts';
+import type { ImportSource } from '../dreaming/documents.ts';
+import { abortDream, applyDream, beginDream, dreamStatus } from '../dreaming/dream.ts';
 import { Plan } from '../dreaming/plan.ts';
 import { buildServer } from '../mcp/server.ts';
 import { Memory, PlanRefused } from '../memory/memory.ts';
@@ -30,15 +24,19 @@ const USAGE = `Usage:
                                               "client" and "conversation"
   memory notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
-  memory dream status [--dir <path>]        print what a client needs to decide whether to dream now (JSON):
-                                              the last dream, sessions since, days waiting, a dream running
-  memory dream begin [--json] [--import <origin>/<id> [--file <f>]] [--dir <path>]
+  memory dream status [--import <origin> --from <path>] [--dir <path>]
+                                            print what a client needs to decide whether to dream now (JSON):
+                                              the last dream, sessions since, days waiting, a dream running;
+                                              with --import, also the documents of <path> waiting
+  memory dream begin [--json] [--import <origin> --from <path>] [--dir <path>]
                                             hold the dream and print the oldest waiting day: a token, the
                                               instructions and the material (--json: also the plan's JSON
-                                              Schema, as one JSON object). --import dreams a document from
-                                              elsewhere instead (the file, else stdin) into dateless facts that
-                                              cite import:<origin>/<id>; the memory keeps no copy of it. The
-                                              same text dreamed before exits 4
+                                              Schema, as one JSON object). With --import, the first waiting
+                                              document of <path> instead: a file, or a folder's Markdown and
+                                              text files without hidden ones or what Git ignores. Its facts
+                                              have no date and cite import:<origin>/<path in the folder>; the
+                                              memory keeps no copy, and a document waits again only when its
+                                              text changes
   memory dream apply --token <t> [--plan <file>] [--dir <path>]
                                             apply the plan for that day or document, JSON from the file or stdin; a
                                               refused plan changes nothing and the dream stays held (exit 3)
@@ -47,7 +45,7 @@ const USAGE = `Usage:
 
 The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming turns past days of raw log, and documents
 the owner brings in, into facts. A client runs it with \`memory dream\` when it decides to, with its own model:
-begin, judge the day or document, apply, and again while days are waiting.`;
+begin, judge the day or document, apply, and again while days or documents are waiting.`;
 
 const MODES = ['stdio', 'http', 'log', 'notes', 'dream'];
 const DREAM_STEPS = ['status', 'begin', 'apply', 'abort'];
@@ -61,8 +59,8 @@ async function main(argv: string[]): Promise<void> {
       port: { type: 'string' },
       token: { type: 'string' },
       plan: { type: 'string' },
-      file: { type: 'string' },
       import: { type: 'string' },
+      from: { type: 'string' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -73,8 +71,8 @@ async function main(argv: string[]): Promise<void> {
     !MODES.includes(mode) ||
     positionals.length > (mode === 'dream' ? 2 : 1) ||
     (mode === 'dream' && !DREAM_STEPS.includes(step ?? '')) ||
-    ((values.import !== undefined || values.file !== undefined) && step !== 'begin') ||
-    (values.file !== undefined && values.import === undefined) ||
+    ((values.import !== undefined || values.from !== undefined) && step !== 'begin' && step !== 'status') ||
+    (values.import === undefined) !== (values.from === undefined) ||
     ((step === 'apply' || step === 'abort') && !values.token);
   if (values.help || wrong) {
     // stdout belongs to the MCP protocol in stdio mode, so everything human goes to stderr.
@@ -109,9 +107,11 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (mode === 'dream') {
-    const document =
-      values.import === undefined ? undefined : { name: values.import, text: readFileSync(values.file ?? 0, 'utf8') };
-    dream(memory, step ?? '', { token: values.token ?? '', plan: values.plan, json: values.json === true, document });
+    const source =
+      values.import === undefined || values.from === undefined
+        ? undefined
+        : { origin: values.import, from: values.from };
+    dream(memory, step ?? '', { token: values.token ?? '', plan: values.plan, json: values.json === true, source });
     return;
   }
   if (mode === 'notes') {
@@ -140,19 +140,19 @@ interface DreamOptions {
   /** A file holding the plan, else stdin. */
   plan?: string;
   json: boolean;
-  /** The document to dream instead of a day. */
-  document?: ImportedDocument;
+  /** Where to take documents from instead of days. */
+  source?: ImportSource;
 }
 
 /**
  * Dreaming, one step per call. Dreaming is not conversation, so these calls are not kept in the raw log, and they
  * are not MCP tools either: a conversation never needs them, so no client carries them in every turn.
  */
-function dream(memory: Memory, step: string, { token, plan: file, json, document }: DreamOptions): void {
+function dream(memory: Memory, step: string, { token, plan: file, json, source }: DreamOptions): void {
   if (step === 'status') {
-    console.log(JSON.stringify(dreamStatus(memory), null, 2));
+    console.log(JSON.stringify(dreamStatus(memory, source), null, 2));
   } else if (step === 'begin') {
-    const start = beginDream(memory, document);
+    const start = beginDream(memory, source);
     if (json) {
       // Without "$schema": a reader that does not know the 2020-12 meta-schema by its URL still takes it.
       const { $schema: _, ...schema } = z.toJSONSchema(Plan, { io: 'input' });
@@ -221,6 +221,6 @@ function appendConversation(memory: Memory, input: string): void {
 
 main(process.argv.slice(2)).catch((error: unknown) => {
   console.error(`memory: ${(error as Error).message}`);
-  // A refused plan and a document dreamed before have their own codes, so a client can tell them from a failure.
-  process.exitCode = error instanceof PlanRefused ? 3 : error instanceof AlreadyDreamed ? 4 : 1;
+  // A refused plan has its own code, so a client retries only that and gives up on anything else.
+  process.exitCode = error instanceof PlanRefused ? 3 : 1;
 });

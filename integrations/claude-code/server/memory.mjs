@@ -2985,7 +2985,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve2.call(this, root, ref);
+      let _sch = resolve3.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -3012,7 +3012,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve2(root, ref) {
+    function resolve3(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3876,7 +3876,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve2(baseURI, relativeURI, options) {
+    function resolve3(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -3912,50 +3912,50 @@ var require_fast_uri = __commonJS({
       schemelessOptions.skipEscape = true;
       return serialize(resolved, schemelessOptions);
     }
-    function resolveComponent(base, relative, options, skipNormalization) {
+    function resolveComponent(base, relative2, options, skipNormalization) {
       const target = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
-        relative = parse3(serialize(relative, options), options);
+        relative2 = parse3(serialize(relative2, options), options);
       }
       options = options || {};
-      if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+      if (!options.tolerant && relative2.scheme) {
+        target.scheme = relative2.scheme;
+        target.userinfo = relative2.userinfo;
+        target.host = relative2.host;
+        target.port = relative2.port;
+        target.path = removeDotSegments(relative2.path || "");
+        target.query = relative2.query;
       } else {
-        if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+        if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
+          target.userinfo = relative2.userinfo;
+          target.host = relative2.host;
+          target.port = relative2.port;
+          target.path = removeDotSegments(relative2.path || "");
+          target.query = relative2.query;
         } else {
-          if (!relative.path) {
+          if (!relative2.path) {
             target.path = base.path;
-            if (relative.query !== void 0) {
-              target.query = relative.query;
+            if (relative2.query !== void 0) {
+              target.query = relative2.query;
             } else {
               target.query = base.query;
             }
           } else {
-            if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+            if (relative2.path[0] === "/") {
+              target.path = removeDotSegments(relative2.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative.path;
+                target.path = "/" + relative2.path;
               } else if (!base.path) {
-                target.path = relative.path;
+                target.path = relative2.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
               }
               target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
             }
-            target.query = relative.query;
+            target.query = relative2.query;
           }
           target.userinfo = base.userinfo;
           target.host = base.host;
@@ -3963,7 +3963,7 @@ var require_fast_uri = __commonJS({
         }
         target.scheme = base.scheme;
       }
-      target.fragment = relative.fragment;
+      target.fragment = relative2.fragment;
       return target;
     }
     function equal(uriA, uriB, options) {
@@ -4267,7 +4267,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve: resolve2,
+      resolve: resolve3,
       resolveComponent,
       equal,
       serialize,
@@ -7361,9 +7361,9 @@ var require_content_type = __commonJS({
 });
 
 // src/local/main.ts
-import { chmodSync, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "node:fs";
+import { chmodSync, mkdirSync as mkdirSync2, readFileSync as readFileSync5 } from "node:fs";
 import { homedir } from "node:os";
-import { join as join4, resolve } from "node:path";
+import { join as join5, resolve as resolve2 } from "node:path";
 import { parseArgs } from "node:util";
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
@@ -12436,7 +12436,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve3) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -12446,7 +12446,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer2 = isRecursive(child, stack, resolve2);
+      const answer2 = isRecursive(child, stack, resolve3);
       if (answer2 > result)
         result = answer2;
     }
@@ -12457,7 +12457,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
       if (child > answer2)
         answer2 = child;
     }
@@ -12521,7 +12521,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve3 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -28712,21 +28712,21 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve2) => {
+    return new Promise((resolve3) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve2();
+        resolve3();
       } else {
-        this._stdout.once("drain", resolve2);
+        this._stdout.once("drain", resolve3);
       }
     });
   }
 };
 
 // src/dreaming/dream.ts
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync as existsSync3, linkSync, readdirSync as readdirSync2, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { join as join3 } from "node:path";
+import { randomUUID } from "node:crypto";
+import { existsSync as existsSync3, linkSync, readdirSync as readdirSync3, readFileSync as readFileSync4, renameSync as renameSync2, rmSync as rmSync2, statSync as statSync3, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
 
 // src/memory/fsrs.ts
 var AGAIN = 1;
@@ -29050,7 +29050,7 @@ function rg(files, o) {
       out.push(`${file2.path}:${hits.length}`);
       continue;
     }
-    const prefix = (i, sep) => `${file2.path}${sep}${o.lineNumbers ? `${i + 1}${sep}` : ""}`;
+    const prefix = (i, sep2) => `${file2.path}${sep2}${o.lineNumbers ? `${i + 1}${sep2}` : ""}`;
     if (o.mode === "only") {
       for (const i of hits) {
         if (o.invert) continue;
@@ -29318,8 +29318,8 @@ ${section}`);
     }
   }
   /** Write a file whole (write then rename, so no reader sees half of it). Paths are relative to the folder. */
-  write(relative, content) {
-    const path = join(this.dir, relative);
+  write(relative2, content) {
+    const path = join(this.dir, relative2);
     const temp = `${path}.${process.pid}.tmp`;
     writeFileSync(temp, content, { mode: 384 });
     try {
@@ -29334,22 +29334,22 @@ ${section}`);
    * a dream that failed half way can be applied again without applying anything twice.
    */
   writeAll(files) {
-    const before = files.map(([relative]) => {
-      const path = join(this.dir, relative);
+    const before = files.map(([relative2]) => {
+      const path = join(this.dir, relative2);
       return existsSync(path) ? readFileSync(path, "utf8") : void 0;
     });
     let done = 0;
     try {
-      for (const [relative, content] of files) {
-        this.write(relative, content);
+      for (const [relative2, content] of files) {
+        this.write(relative2, content);
         done++;
       }
     } catch (error62) {
       for (let i = done - 1; i >= 0; i--) {
-        const relative = files[i]?.[0] ?? "";
+        const relative2 = files[i]?.[0] ?? "";
         const old = before[i];
-        if (old === void 0) rmSync(join(this.dir, relative), { force: true });
-        else this.write(relative, old);
+        if (old === void 0) rmSync(join(this.dir, relative2), { force: true });
+        else this.write(relative2, old);
       }
       throw error62;
     }
@@ -29406,6 +29406,52 @@ function runGit(cwd, args) {
     ["-c", "user.name=memory", "-c", "user.email=memory@localhost", "-c", "commit.gpgsign=false", ...args],
     { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
   );
+}
+
+// src/dreaming/documents.ts
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { dirname, join as join2, relative, resolve, sep } from "node:path";
+var DOCUMENT = /\.(md|markdown|txt)$/i;
+function sourceDocuments({ origin, from }) {
+  const root = resolve(from);
+  let isFolder;
+  try {
+    isFolder = statSync2(root).isDirectory();
+  } catch {
+    throw new MemoryError(`no such file or folder: ${from}`);
+  }
+  const paths = isFolder ? notIgnored(root, walk(root)) : [root];
+  const base = isFolder ? root : dirname(root);
+  return paths.map((path) => ({ name: `${origin}/${relative(base, path).split(sep).join("/")}`, path })).filter(({ name }) => IMPORT_NAME.test(name)).map(({ name, path }) => {
+    const text = readFileSync2(path, "utf8");
+    return { name, path, text, hash: hashOf(text) };
+  }).filter(({ text }) => text.trim() !== "").sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+function hashOf(text) {
+  return createHash("sha256").update(text).digest("hex");
+}
+function walk(folder) {
+  return readdirSync2(folder, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith(".")) return [];
+    const path = join2(folder, entry.name);
+    if (entry.isDirectory()) return walk(path);
+    return entry.isFile() && DOCUMENT.test(entry.name) ? [path] : [];
+  });
+}
+function notIgnored(folder, paths) {
+  if (paths.length === 0) return paths;
+  const result = spawnSync("git", ["check-ignore", "--stdin", "-z"], {
+    cwd: folder,
+    input: paths.map((path) => relative(folder, path)).join("\0"),
+    encoding: "utf8"
+  });
+  if (result.status !== 0) return paths;
+  const ignored = new Set(
+    result.stdout.split("\0").filter(Boolean).map((path) => join2(folder, path))
+  );
+  return paths.filter((path) => !ignored.has(path));
 }
 
 // src/dreaming/night.ts
@@ -29534,8 +29580,8 @@ function withNewline(text) {
 }
 
 // src/dreaming/plan.ts
-import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
+import { existsSync as existsSync2, readFileSync as readFileSync3 } from "node:fs";
+import { join as join3 } from "node:path";
 var FACTS_BUDGET = 2e5;
 var Sources = external_exports.array(external_exports.string());
 var Kind = external_exports.enum(KINDS);
@@ -29657,9 +29703,9 @@ function cited(source, day) {
   return new PlanRefused(`the plan cites ${JSON.stringify(source)}, not a line of ${day} or a source of an episode`);
 }
 function logLines(memory, day) {
-  const path = join2(memory.dir, "log", `${day}.jsonl`);
+  const path = join3(memory.dir, "log", `${day}.jsonl`);
   if (!existsSync2(path)) return [];
-  const lines = readFileSync2(path, "utf8").split("\n");
+  const lines = readFileSync3(path, "utf8").split("\n");
   if (lines.at(-1) === "") lines.pop();
   return lines;
 }
@@ -29719,7 +29765,7 @@ var STATE_FILE = "night.json";
 var LOCK_FILE = ".night";
 var LOCK_STALE_MS2 = 60 * 60 * 1e3;
 var HOUR_MS = 60 * 60 * 1e3;
-function dreamStatus(memory) {
+function dreamStatus(memory, source) {
   const state = readState(memory);
   const since = state.at ?? firstEvent(memory);
   return {
@@ -29728,13 +29774,13 @@ function dreamStatus(memory) {
     since: since ?? null,
     sessions_since: since === void 0 ? 0 : sessionsSince(memory, since, state.at === void 0),
     days_waiting: daysToDream(memory),
+    ...source === void 0 ? {} : { documents_waiting: documentsToDream(memory, source).map((doc) => doc.name) },
     running: heldLock(memory) !== void 0
   };
 }
-var AlreadyDreamed = class extends MemoryError {
-};
-function beginDream(memory, document) {
-  const lock = document === void 0 ? dayLock(memory) : importLock(memory, document);
+function beginDream(memory, source) {
+  const document = source === void 0 ? void 0 : documentToDream(memory, source);
+  const lock = document === void 0 ? dayLock(memory) : { token: randomUUID(), import: document.name, hash: document.hash };
   takeLock(memory, lock);
   try {
     return lock.day !== void 0 ? { token: lock.token, day: lock.day, instructions: INSTRUCTIONS, material: material(memory, lock.day) } : {
@@ -29753,14 +29799,14 @@ function dayLock(memory) {
   if (day === void 0) throw new MemoryError("nothing to dream: no past day of raw log is waiting");
   return { token: randomUUID(), day };
 }
-function importLock(memory, { name, text }) {
-  if (!IMPORT_NAME.test(name)) {
-    throw new MemoryError(`not an import name: ${JSON.stringify(name)}; give <origin>/<id>, e.g. "notes/cooking.md"`);
-  }
-  if (text.trim() === "") throw new MemoryError(`nothing to dream in ${name}`);
-  const hash2 = hashOf(text);
-  if (readState(memory).imported?.[name] === hash2) throw new AlreadyDreamed(`${name} was dreamed with this text`);
-  return { token: randomUUID(), import: name, hash: hash2 };
+function documentToDream(memory, source) {
+  const document = documentsToDream(memory, source)[0];
+  if (document === void 0) throw new MemoryError(`nothing to dream: every document in ${source.from} is dreamed`);
+  return document;
+}
+function documentsToDream(memory, source) {
+  const { imported } = readState(memory);
+  return sourceDocuments(source).filter((doc) => imported?.[doc.name] !== doc.hash);
 }
 function applyDream(memory, token, plan) {
   const lock = ownLock(memory, token);
@@ -29805,11 +29851,8 @@ function daysToDream(memory) {
   const today = memory.today();
   return logDays(memory).filter((day) => day < today && (through === void 0 || day > through));
 }
-function hashOf(text) {
-  return createHash("sha256").update(text).digest("hex");
-}
 function takeLock(memory, lock) {
-  const path = join3(memory.dir, LOCK_FILE);
+  const path = join4(memory.dir, LOCK_FILE);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       writeFileSync2(path, `${JSON.stringify(lock)}
@@ -29822,18 +29865,18 @@ function takeLock(memory, lock) {
         renameSync2(path, `${path}.${randomUUID()}`);
       } catch {
       }
-      for (const name of readdirSync2(memory.dir)) {
-        if (name.startsWith(`${LOCK_FILE}.`)) rmSync2(join3(memory.dir, name), { force: true });
+      for (const name of readdirSync3(memory.dir)) {
+        if (name.startsWith(`${LOCK_FILE}.`)) rmSync2(join4(memory.dir, name), { force: true });
       }
     }
   }
   throw new MemoryError("another dream is running; try again later");
 }
 function heldLock(memory) {
-  const path = join3(memory.dir, LOCK_FILE);
+  const path = join4(memory.dir, LOCK_FILE);
   try {
-    if (Date.now() - statSync2(path).mtimeMs >= LOCK_STALE_MS2) return void 0;
-    const raw = JSON.parse(readFileSync3(path, "utf8"));
+    if (Date.now() - statSync3(path).mtimeMs >= LOCK_STALE_MS2) return void 0;
+    const raw = JSON.parse(readFileSync4(path, "utf8"));
     if (typeof raw.token !== "string") return void 0;
     if (typeof raw.day === "string") return { token: raw.token, day: raw.day };
     if (typeof raw.import === "string" && typeof raw.hash === "string") {
@@ -29851,24 +29894,24 @@ function ownLock(memory, token) {
   return lock;
 }
 function releaseLock(memory, token) {
-  const path = join3(memory.dir, LOCK_FILE);
-  const aside = join3(memory.dir, `${LOCK_FILE}-release.${randomUUID()}`);
+  const path = join4(memory.dir, LOCK_FILE);
+  const aside = join4(memory.dir, `${LOCK_FILE}-release.${randomUUID()}`);
   try {
     renameSync2(path, aside);
   } catch {
     return;
   }
   try {
-    if (JSON.parse(readFileSync3(aside, "utf8")).token !== token) linkSync(aside, path);
+    if (JSON.parse(readFileSync4(aside, "utf8")).token !== token) linkSync(aside, path);
   } catch {
   } finally {
     rmSync2(aside, { force: true });
   }
 }
 function readState(memory) {
-  const path = join3(memory.dir, STATE_FILE);
+  const path = join4(memory.dir, STATE_FILE);
   if (!existsSync3(path)) return {};
-  const raw = JSON.parse(readFileSync3(path, "utf8"));
+  const raw = JSON.parse(readFileSync4(path, "utf8"));
   const imported = typeof raw.imported === "object" && raw.imported !== null ? Object.fromEntries(
     Object.entries(raw.imported).filter((entry) => typeof entry[1] === "string")
   ) : void 0;
@@ -29879,10 +29922,10 @@ function readState(memory) {
   };
 }
 function logDays(memory) {
-  return readdirSync2(join3(memory.dir, "log")).map((name) => /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1]).filter((day) => day !== void 0).sort();
+  return readdirSync3(join4(memory.dir, "log")).map((name) => /^(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(name)?.[1]).filter((day) => day !== void 0).sort();
 }
 function events(memory, day) {
-  return readFileSync3(join3(memory.dir, "log", `${day}.jsonl`), "utf8").split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
+  return readFileSync4(join4(memory.dir, "log", `${day}.jsonl`), "utf8").split("\n").filter((line) => line.trim() !== "").flatMap((line) => {
     try {
       return [JSON.parse(line)];
     } catch {
@@ -35890,7 +35933,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+        await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -35907,7 +35950,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve3, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -35985,7 +36028,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve2(parseResult.data);
+            resolve3(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -36247,12 +36290,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve3, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve2, interval);
+      const timeoutId = setTimeout(resolve3, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -37392,7 +37435,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
+      await new Promise((resolve3) => setTimeout(resolve3, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -38494,9 +38537,9 @@ data:
       const initRequest = messages.find((m) => isInitializeRequest(m));
       const clientProtocolVersion = initRequest ? initRequest.params.protocolVersion : req.headers.get("mcp-protocol-version") ?? DEFAULT_NEGOTIATED_PROTOCOL_VERSION;
       if (this._enableJsonResponse) {
-        return new Promise((resolve2) => {
+        return new Promise((resolve3) => {
           this._streamMapping.set(streamId, {
-            resolveJson: resolve2,
+            resolveJson: resolve3,
             cleanup: () => {
               this._streamMapping.delete(streamId);
             }
@@ -38956,9 +38999,9 @@ async function startHttp({ port, token, memory }) {
       res.end("internal error");
     }
   });
-  await new Promise((resolve2, reject) => {
+  await new Promise((resolve3, reject) => {
     server.once("error", reject);
-    server.listen(port, HOST, () => resolve2());
+    server.listen(port, HOST, () => resolve3());
   });
   return server;
 }
@@ -38969,7 +39012,7 @@ function refuse(req, port) {
   return void 0;
 }
 function readBody(req) {
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve3, reject) => {
     const chunks = [];
     let size = 0;
     let tooLarge = false;
@@ -38979,13 +39022,13 @@ function readBody(req) {
       if (size > MAX_BODY_BYTES) {
         tooLarge = true;
         chunks.length = 0;
-        resolve2(void 0);
+        resolve3(void 0);
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
-      if (!tooLarge) resolve2(Buffer.concat(chunks));
+      if (!tooLarge) resolve3(Buffer.concat(chunks));
     });
     req.on("error", reject);
   });
@@ -39001,7 +39044,7 @@ function toHeaders(req) {
 
 // src/local/main.ts
 var DEFAULT_PORT = 8791;
-var DEFAULT_DIR = join4(homedir(), ".memory");
+var DEFAULT_DIR = join5(homedir(), ".memory");
 var USAGE = `Usage:
   memory [stdio] [--dir <path>]             MCP over stdin/stdout (default)
   memory http [--port <n>] [--dir <path>]   MCP over HTTP on 127.0.0.1 (needs MEMORY_TOKEN)
@@ -39010,15 +39053,19 @@ var USAGE = `Usage:
                                               "client" and "conversation"
   memory notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
-  memory dream status [--dir <path>]        print what a client needs to decide whether to dream now (JSON):
-                                              the last dream, sessions since, days waiting, a dream running
-  memory dream begin [--json] [--import <origin>/<id> [--file <f>]] [--dir <path>]
+  memory dream status [--import <origin> --from <path>] [--dir <path>]
+                                            print what a client needs to decide whether to dream now (JSON):
+                                              the last dream, sessions since, days waiting, a dream running;
+                                              with --import, also the documents of <path> waiting
+  memory dream begin [--json] [--import <origin> --from <path>] [--dir <path>]
                                             hold the dream and print the oldest waiting day: a token, the
                                               instructions and the material (--json: also the plan's JSON
-                                              Schema, as one JSON object). --import dreams a document from
-                                              elsewhere instead (the file, else stdin) into dateless facts that
-                                              cite import:<origin>/<id>; the memory keeps no copy of it. The
-                                              same text dreamed before exits 4
+                                              Schema, as one JSON object). With --import, the first waiting
+                                              document of <path> instead: a file, or a folder's Markdown and
+                                              text files without hidden ones or what Git ignores. Its facts
+                                              have no date and cite import:<origin>/<path in the folder>; the
+                                              memory keeps no copy, and a document waits again only when its
+                                              text changes
   memory dream apply --token <t> [--plan <file>] [--dir <path>]
                                             apply the plan for that day or document, JSON from the file or stdin; a
                                               refused plan changes nothing and the dream stays held (exit 3)
@@ -39027,7 +39074,7 @@ var USAGE = `Usage:
 
 The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming turns past days of raw log, and documents
 the owner brings in, into facts. A client runs it with \`memory dream\` when it decides to, with its own model:
-begin, judge the day or document, apply, and again while days are waiting.`;
+begin, judge the day or document, apply, and again while days or documents are waiting.`;
 var MODES = ["stdio", "http", "log", "notes", "dream"];
 var DREAM_STEPS = ["status", "begin", "apply", "abort"];
 async function main(argv) {
@@ -39039,15 +39086,15 @@ async function main(argv) {
       port: { type: "string" },
       token: { type: "string" },
       plan: { type: "string" },
-      file: { type: "string" },
       import: { type: "string" },
+      from: { type: "string" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" }
     }
   });
   const mode = positionals[0] ?? "stdio";
   const step = mode === "dream" ? positionals[1] : void 0;
-  const wrong = !MODES.includes(mode) || positionals.length > (mode === "dream" ? 2 : 1) || mode === "dream" && !DREAM_STEPS.includes(step ?? "") || (values.import !== void 0 || values.file !== void 0) && step !== "begin" || values.file !== void 0 && values.import === void 0 || (step === "apply" || step === "abort") && !values.token;
+  const wrong = !MODES.includes(mode) || positionals.length > (mode === "dream" ? 2 : 1) || mode === "dream" && !DREAM_STEPS.includes(step ?? "") || (values.import !== void 0 || values.from !== void 0) && step !== "begin" && step !== "status" || values.import === void 0 !== (values.from === void 0) || (step === "apply" || step === "abort") && !values.token;
   if (values.help || wrong) {
     console.error(USAGE);
     process.exitCode = values.help ? 0 : 2;
@@ -39066,17 +39113,17 @@ async function main(argv) {
     return;
   }
   process.umask(63);
-  const dir = resolve(values.dir ?? (process.env.MEMORY_DIR || DEFAULT_DIR));
+  const dir = resolve2(values.dir ?? (process.env.MEMORY_DIR || DEFAULT_DIR));
   mkdirSync2(dir, { recursive: true, mode: 448 });
   if (dir === DEFAULT_DIR) chmodSync(DEFAULT_DIR, 448);
   const memory = new Memory(dir);
   if (mode === "log") {
-    appendConversation(memory, readFileSync4(0, "utf8"));
+    appendConversation(memory, readFileSync5(0, "utf8"));
     return;
   }
   if (mode === "dream") {
-    const document = values.import === void 0 ? void 0 : { name: values.import, text: readFileSync4(values.file ?? 0, "utf8") };
-    dream(memory, step ?? "", { token: values.token ?? "", plan: values.plan, json: values.json === true, document });
+    const source = values.import === void 0 || values.from === void 0 ? void 0 : { origin: values.import, from: values.from };
+    dream(memory, step ?? "", { token: values.token ?? "", plan: values.plan, json: values.json === true, source });
     return;
   }
   if (mode === "notes") {
@@ -39097,11 +39144,11 @@ async function main(argv) {
   const actual = typeof address === "object" && address ? address.port : port;
   console.error(`memory: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
 }
-function dream(memory, step, { token, plan: file2, json: json2, document }) {
+function dream(memory, step, { token, plan: file2, json: json2, source }) {
   if (step === "status") {
-    console.log(JSON.stringify(dreamStatus(memory), null, 2));
+    console.log(JSON.stringify(dreamStatus(memory, source), null, 2));
   } else if (step === "begin") {
-    const start = beginDream(memory, document);
+    const start = beginDream(memory, source);
     if (json2) {
       const { $schema: _, ...schema } = external_exports.toJSONSchema(Plan, { io: "input" });
       console.log(JSON.stringify({ ...start, schema }));
@@ -39118,7 +39165,7 @@ function dream(memory, step, { token, plan: file2, json: json2, document }) {
       );
     }
   } else if (step === "apply") {
-    const text = readFileSync4(file2 ?? 0, "utf8");
+    const text = readFileSync5(file2 ?? 0, "utf8");
     let input2;
     try {
       input2 = JSON.parse(text);
@@ -39163,5 +39210,5 @@ function appendConversation(memory, input2) {
 }
 main(process.argv.slice(2)).catch((error62) => {
   console.error(`memory: ${error62.message}`);
-  process.exitCode = error62 instanceof PlanRefused ? 3 : error62 instanceof AlreadyDreamed ? 4 : 1;
+  process.exitCode = error62 instanceof PlanRefused ? 3 : 1;
 });
