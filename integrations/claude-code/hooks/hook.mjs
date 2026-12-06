@@ -5,10 +5,13 @@
 //                  when it is due
 //   prompt         appends what the owner said to the raw log
 //   stop           appends the reply to the raw log, so dreaming can tell which facts a reply relied on
-//   dream          dreams every waiting day, then every waiting imported document, one at a time (what
-//                  session-start starts in the background)
+//   dream          dreams every waiting day, one at a time (what session-start starts in the background)
+//   import <origin> <file>...
+//                  dreams documents from elsewhere, one at a time, into facts that cite import:<origin>/<file>
+//                  (the memory keeps no copy); a file dreamed before with the same text is skipped
 //
-// A hook never stops the session: whatever goes wrong is written to stderr and the hook exits 0.
+// A hook never stops the session: whatever goes wrong is written to stderr and the hook exits 0 (import, run by
+// hand, exits 1).
 //
 // Settings, all optional, from the environment Claude Code runs in:
 //   MEMORY_DIR              the memory folder (default ~/.memory)
@@ -38,7 +41,8 @@ function memory(args, input) {
   const result = spawnSync(process.execPath, [SERVER, ...args], { input, encoding: 'utf8', maxBuffer: 256 << 20 });
   if (result.status !== 0) {
     const message = `memory ${args.join(' ')}: ${result.stderr || result.error?.message}`;
-    throw result.status === PLAN_REFUSED ? new PlanRefused(message) : new Error(message);
+    if (result.status === PLAN_REFUSED) throw new PlanRefused(message);
+    throw result.status === ALREADY_DREAMED ? new AlreadyDreamed(message) : new Error(message);
   }
   return result.stdout;
 }
@@ -48,6 +52,11 @@ const PLAN_REFUSED = 3;
 
 /** The memory refused a plan and wrote nothing; its message says why. */
 class PlanRefused extends Error {}
+
+/** `memory dream begin --import` exits with this when the document was dreamed before with the same text. */
+const ALREADY_DREAMED = 4;
+
+class AlreadyDreamed extends Error {}
 
 function log(speaker, text, input) {
   if (process.env.MEMORY_LOG === 'off') return;
@@ -99,13 +108,9 @@ function sessionStart() {
 
 /** Whether dreaming is due, from the memory's status: enough time and enough sessions since the last dream. */
 export function isDue(status, now, hours, sessions) {
-  if (status.running || waiting(status) === 0 || status.since === null) return false;
+  if (status.running || status.days_waiting.length === 0 || status.since === null) return false;
   if (now - Date.parse(status.since) < hours * 60 * 60 * 1000) return false;
   return status.sessions_since >= sessions;
-}
-
-function waiting(status) {
-  return status.days_waiting.length + (status.imports_waiting?.length ?? 0);
 }
 
 function number(name, fallback) {
@@ -135,7 +140,7 @@ function dreamIfDue(dir) {
 }
 
 /**
- * Dream every waiting day and imported document with the memory's CLI (`memory dream`). Claude Code headless judges each day, signed in
+ * Dream every waiting day with the memory's CLI (`memory dream`). Claude Code headless judges each day, signed in
  * the way it already is, so it runs on the owner's own subscription: no API key, no tools at all and none of the
  * owner's settings, plugins, hooks or MCP servers. It only reads the day and answers with a plan in the plan's JSON
  * Schema; the CLI checks and applies it. A refused plan is judged once more with the reason, then given up.
@@ -143,36 +148,57 @@ function dreamIfDue(dir) {
 export function dream() {
   for (const seen = new Set(); ; ) {
     const status = JSON.parse(memory(['dream', 'status']));
-    if (status.running || waiting(status) === 0) return;
+    if (status.running || status.days_waiting.length === 0) return;
     const start = JSON.parse(memory(['dream', 'begin', '--json']));
-    const item = start.day ?? `import:${start.import}`;
-    // A day or document that comes back after it was applied would loop for ever.
-    if (seen.has(item)) {
+    // A day that comes back after it was applied would loop for ever.
+    if (seen.has(start.day)) {
       memory(['dream', 'abort', '--token', start.token]);
-      throw new Error(`${item} is still waiting after it was dreamed`);
+      throw new Error(`${start.day} is still waiting after it was dreamed`);
     }
-    seen.add(item);
+    seen.add(start.day);
+    dreamHeld(start, start.day);
+  }
+}
+
+/** Dream each file as a document from elsewhere, named <origin>/<file> as given, one at a time. */
+export function importDocuments(origin, files) {
+  if (!origin || files.length === 0) throw new Error('give an origin and the files: import <origin> <file>...');
+  for (const file of files) {
+    const name = `${origin}/${file.replace(/^\.\//, '')}`;
+    let start;
     try {
-      let refused;
-      for (let attempt = 0; ; attempt++) {
-        const plan = judge(start, refused);
-        try {
-          const done = JSON.parse(memory(['dream', 'apply', '--token', start.token], JSON.stringify(plan)));
-          console.log(
-            `memory: dreamed ${item}: ${done.added.length} added, ${done.overwritten} overwritten, ${done.graded} graded`,
-          );
-          break;
-        } catch (error) {
-          if (!(error instanceof PlanRefused) || attempt > 0) throw error;
-          refused = error.message;
-        }
-      }
+      start = JSON.parse(memory(['dream', 'begin', '--json', '--import', name, '--file', file]));
     } catch (error) {
-      try {
-        memory(['dream', 'abort', '--token', start.token]);
-      } catch {}
-      throw error;
+      if (!(error instanceof AlreadyDreamed)) throw error;
+      console.log(`memory: import:${name} was dreamed before with this text, skipped`);
+      continue;
     }
+    dreamHeld(start, `import:${name}`);
+  }
+}
+
+/** Judge the held day or document and apply the plan; a refused plan is judged once more, then given up. */
+function dreamHeld(start, item) {
+  try {
+    let refused;
+    for (let attempt = 0; ; attempt++) {
+      const plan = judge(start, refused);
+      try {
+        const done = JSON.parse(memory(['dream', 'apply', '--token', start.token], JSON.stringify(plan)));
+        console.log(
+          `memory: dreamed ${item}: ${done.added.length} added, ${done.overwritten} overwritten, ${done.graded} graded`,
+        );
+        return;
+      } catch (error) {
+        if (!(error instanceof PlanRefused) || attempt > 0) throw error;
+        refused = error.message;
+      }
+    }
+  } catch (error) {
+    try {
+      memory(['dream', 'abort', '--token', start.token]);
+    } catch {}
+    throw error;
   }
 }
 
@@ -226,13 +252,14 @@ function main() {
   if (process.env.MEMORY_DREAMING) return;
   const event = process.argv[2];
   let input = {};
-  if (event !== 'dream') {
+  if (event !== 'dream' && event !== 'import') {
     try {
       input = JSON.parse(readFileSync(0, 'utf8') || '{}');
     } catch {}
   }
   if (event === 'session-start') sessionStart();
   else if (event === 'dream') dream();
+  else if (event === 'import') importDocuments(process.argv[3], process.argv.slice(4));
   else if (event === 'prompt') log('owner', input.prompt, input);
   else if (event === 'stop') log('assistant', lastReply(input), input);
 }
@@ -243,5 +270,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.met
     main();
   } catch (error) {
     console.error(`memory: ${error.message}`);
+    // Only the owner runs import, by hand, and wants to know it failed; a hook still never stops the session.
+    if (process.argv[2] === 'import') process.exitCode = 1;
   }
 }

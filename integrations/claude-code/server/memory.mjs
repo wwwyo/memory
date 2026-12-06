@@ -28879,7 +28879,7 @@ import {
   statSync,
   writeFileSync
 } from "node:fs";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 
 // src/memory/rg.ts
 var RG_HELP = `Supported options (same meaning as ripgrep):
@@ -29050,7 +29050,7 @@ function rg(files, o) {
       out.push(`${file2.path}:${hits.length}`);
       continue;
     }
-    const prefix = (i, sep2) => `${file2.path}${sep2}${o.lineNumbers ? `${i + 1}${sep2}` : ""}`;
+    const prefix = (i, sep) => `${file2.path}${sep}${o.lineNumbers ? `${i + 1}${sep}` : ""}`;
     if (o.mode === "only") {
       for (const i of hits) {
         if (o.invert) continue;
@@ -29103,7 +29103,6 @@ var READ_LIMIT = 2e3;
 var LOG_FILE = /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 var IMPORT_NAME = /^[\p{L}\p{N}][\p{L}\p{N}._-]*(?:\/[\p{L}\p{N}][\p{L}\p{N}._-]*)+$/u;
 var IMPORT_SOURCE = "import:";
-var IMPORT_DIR = "import";
 var LOCK_WAIT_MS = 1e4;
 var LOCK_STALE_MS = 3e4;
 var STARTERS = {
@@ -29234,10 +29233,10 @@ ${section}`);
     });
     return rg([...facts, ...log], options);
   }
-  /** Lines of MEMORY.md, a fact, a raw log file or an imported document, numbered from 1. */
+  /** Lines of MEMORY.md, a fact or a raw log file, numbered from 1. */
   read(path, offset = 1, limit = READ_LIMIT) {
     const clean = path.replace(/^\.\//, "");
-    const allowed = NOTES.includes(clean) || /^facts\/[^/]+$/.test(clean) && FACT_NAME.test(clean.slice(6)) || LOG_FILE.test(clean) || clean.startsWith(`${IMPORT_DIR}/`) && IMPORT_NAME.test(clean.slice(IMPORT_DIR.length + 1));
+    const allowed = NOTES.includes(clean) || /^facts\/[^/]+$/.test(clean) && FACT_NAME.test(clean.slice(6)) || LOG_FILE.test(clean);
     const full = join(this.dir, clean);
     if (!allowed || !existsSync(full) || !statSync(full).isFile()) {
       throw new MemoryError(`no such file in memory: ${path}`);
@@ -29293,36 +29292,6 @@ ${section}`);
       const lines = readFileSync(path, "utf8").split("\n").length - 1;
       return `${file2}#L${lines}`;
     });
-  }
-  /**
-   * Keep a document the owner brings in from elsewhere under import/<name>, as it was given. The same text again
-   * changes nothing; a new text replaces it (Git keeps the old one) and waits to be dreamed again.
-   */
-  importDocument(name, text) {
-    if (!IMPORT_NAME.test(name)) {
-      throw new MemoryError(`not an import name: ${JSON.stringify(name)}; give <origin>/<id>, e.g. "notes/cooking.md"`);
-    }
-    if (text.trim() === "") throw new MemoryError(`nothing to import for ${name}`);
-    const source = `${IMPORT_SOURCE}${name}`;
-    return this.locked(() => {
-      const path = join(this.dir, IMPORT_DIR, name);
-      const blocked = name.split("/").map((_, i, parts) => join(this.dir, IMPORT_DIR, ...parts.slice(0, i + 1))).some((at, i, all) => existsSync(at) && statSync(at).isDirectory() === (i === all.length - 1));
-      if (blocked) throw new MemoryError(`cannot import ${name}: a document and a folder would share a name`);
-      if (existsSync(path) && readFileSync(path, "utf8") === text) return { source, changed: false };
-      mkdirSync(join(path, ".."), { recursive: true, mode: 448 });
-      this.write(`${IMPORT_DIR}/${name}`, text);
-      this.commit(`memory: import ${name}`, [`${IMPORT_DIR}/${name}`]);
-      return { source, changed: true };
-    });
-  }
-  imports() {
-    const root = join(this.dir, IMPORT_DIR);
-    if (!existsSync(root)) return [];
-    return readdirSync(root, { recursive: true, encoding: "utf8" }).map((path) => path.split(sep).join("/")).filter((name) => IMPORT_NAME.test(name) && !name.endsWith(".tmp") && statSync(join(root, name)).isFile()).sort();
-  }
-  imported(name) {
-    if (!IMPORT_NAME.test(name) || !this.imports().includes(name)) throw new MemoryError(`no such import: ${name}`);
-    return readFileSync(join(this.dir, IMPORT_DIR, name), "utf8");
   }
   /**
    * Run one write at a time across every memory process on this folder: each client may start its own
@@ -29658,14 +29627,14 @@ function checkImportPlan(memory, name, plan) {
 function citedImport(cited2, source) {
   return new PlanRefused(`the plan cites ${JSON.stringify(cited2)}; a fact from this document cites ${source}`);
 }
-function importMaterial(memory, name) {
+function importMaterial(memory, name, text) {
   return [
     `# Document: ${IMPORT_SOURCE}${name}`,
     `## MEMORY.md
 ${memory.note("MEMORY.md")}`,
     factsMaterial(memory.facts()),
     `## ${IMPORT_SOURCE}${name}
-${memory.imported(name)}`
+${text}`
   ].join("\n\n");
 }
 function checkSources2(memory, day, plan) {
@@ -29759,29 +29728,39 @@ function dreamStatus(memory) {
     since: since ?? null,
     sessions_since: since === void 0 ? 0 : sessionsSince(memory, since, state.at === void 0),
     days_waiting: daysToDream(memory),
-    imports_waiting: importsToDream(memory),
     running: heldLock(memory) !== void 0
   };
 }
-function beginDream(memory) {
-  const day = daysToDream(memory)[0];
-  const name = day === void 0 ? importsToDream(memory)[0] : void 0;
-  if (day === void 0 && name === void 0) {
-    throw new MemoryError("nothing to dream: no past day of raw log or imported document is waiting");
-  }
-  const lock = day !== void 0 ? { token: randomUUID(), day } : { token: randomUUID(), import: name ?? "", hash: hashOf(memory.imported(name ?? "")) };
+var AlreadyDreamed = class extends MemoryError {
+};
+function beginDream(memory, document) {
+  const lock = document === void 0 ? dayLock(memory) : importLock(memory, document);
   takeLock(memory, lock);
   try {
     return lock.day !== void 0 ? { token: lock.token, day: lock.day, instructions: INSTRUCTIONS, material: material(memory, lock.day) } : {
       token: lock.token,
       import: lock.import,
       instructions: IMPORT_INSTRUCTIONS,
-      material: importMaterial(memory, lock.import)
+      material: importMaterial(memory, lock.import, document?.text ?? "")
     };
   } catch (error62) {
     releaseLock(memory, lock.token);
     throw error62;
   }
+}
+function dayLock(memory) {
+  const day = daysToDream(memory)[0];
+  if (day === void 0) throw new MemoryError("nothing to dream: no past day of raw log is waiting");
+  return { token: randomUUID(), day };
+}
+function importLock(memory, { name, text }) {
+  if (!IMPORT_NAME.test(name)) {
+    throw new MemoryError(`not an import name: ${JSON.stringify(name)}; give <origin>/<id>, e.g. "notes/cooking.md"`);
+  }
+  if (text.trim() === "") throw new MemoryError(`nothing to dream in ${name}`);
+  const hash2 = hashOf(text);
+  if (readState(memory).imported?.[name] === hash2) throw new AlreadyDreamed(`${name} was dreamed with this text`);
+  return { token: randomUUID(), import: name, hash: hash2 };
 }
 function applyDream(memory, token, plan) {
   const lock = ownLock(memory, token);
@@ -29799,20 +29778,15 @@ function applyDream(memory, token, plan) {
 ` }
   });
   releaseLock(memory, token);
-  return { day: lock.day, ...result, days_waiting: daysToDream(memory), imports_waiting: importsToDream(memory) };
+  return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
 }
 function applyImport(memory, lock, plan) {
-  const now = memory.imports().includes(lock.import) ? hashOf(memory.imported(lock.import)) : void 0;
-  if (now !== lock.hash || !importsToDream(memory).includes(lock.import)) {
-    releaseLock(memory, lock.token);
-    throw new MemoryError(`${lock.import} changed or was dreamed since this dream began; begin again`);
-  }
   checkImportPlan(memory, lock.import, plan);
   const before = readState(memory);
   const state = {
     ...before,
     at: memory.now().toISOString(),
-    imported: { ...before.imported, [lock.import]: now ?? "" }
+    imported: { ...before.imported, [lock.import]: lock.hash ?? "" }
   };
   const result = applyNight(memory, plan, {
     imported: lock.import,
@@ -29820,7 +29794,7 @@ function applyImport(memory, lock, plan) {
 ` }
   });
   releaseLock(memory, lock.token);
-  return { import: lock.import, ...result, days_waiting: daysToDream(memory), imports_waiting: importsToDream(memory) };
+  return { import: lock.import, ...result, days_waiting: daysToDream(memory) };
 }
 function abortDream(memory, token) {
   ownLock(memory, token);
@@ -29830,10 +29804,6 @@ function daysToDream(memory) {
   const { through } = readState(memory);
   const today = memory.today();
   return logDays(memory).filter((day) => day < today && (through === void 0 || day > through));
-}
-function importsToDream(memory) {
-  const { imported = {} } = readState(memory);
-  return memory.imports().filter((name) => imported[name] !== hashOf(memory.imported(name)));
 }
 function hashOf(text) {
   return createHash("sha256").update(text).digest("hex");
@@ -38820,7 +38790,7 @@ var SERVER_INSTRUCTIONS = [
   "Keep it in context from the start of each conversation; if it is not there, read it with read. Read it before searching.",
   "Search with rg, which takes ripgrep arguments and prints ripgrep output: facts (facts/, most-retrievable files first) and then the raw log of what was said (log/, newest day first). The path says which a line is: facts/<name>.md is a fact, log/<day>.jsonl is the raw log. Rephrase and search again as needed.",
   "Each fact is one kind, named in its head: semantic (what is true of the owner and those around them), episodic (what happened on a day) or procedural (how something is done). Facts have no tags; search for the names in their text.",
-  "Follow a fact's source with read when the exact words matter (log/<day>.jsonl#L<n> is a raw log line, import:<origin>/<id> the document at import/<origin>/<id>), and tell the owner where a fact came from.",
+  "Follow a fact's source with read when the exact words matter (log/<day>.jsonl#L<n> is a raw log line; import:<origin>/<id> names a document the owner brought in, kept outside the memory), and tell the owner where a fact came from.",
   "Do not write facts: they are written only by dreaming, and corrections are found in the conversation and applied then.",
   "When the owner asks you to remember something, append it to MEMORY.md with edit (old_string empty); dreaming turns it into a fact."
 ].join(" ");
@@ -38880,7 +38850,7 @@ ${RG_HELP}`,
     "read",
     {
       title: "Read a memory file",
-      description: "Read MEMORY.md, a fact (facts/<name>.md), raw log lines (log/<YYYY-MM-DD>.jsonl) or an imported document (import/<origin>/<id>), the sources of facts. Lines come numbered from 1.",
+      description: "Read MEMORY.md, a fact (facts/<name>.md) or raw log lines (log/<YYYY-MM-DD>.jsonl), the sources of facts. Lines come numbered from 1.",
       inputSchema: {
         path: external_exports.string().min(1).max(300).describe('e.g. "MEMORY.md", "facts/2026-12-02-001.md", "log/2026-12-02.jsonl".'),
         offset: external_exports.number().int().min(1).optional().describe("First line to read (default 1)."),
@@ -39038,29 +39008,27 @@ var USAGE = `Usage:
   memory log [--dir <path>]                 append conversation to the raw log: one JSON object per
                                               stdin line, {"speaker": "...", "text": "..."} plus optional
                                               "client" and "conversation"
-  memory import <origin>/<id> [--file <f>] [--dir <path>]
-                                            keep a document from elsewhere (the file, else stdin) under
-                                              import/<origin>/<id>; dreaming turns it into dateless facts
-                                              that cite import:<origin>/<id>
   memory notes [--dir <path>]               print MEMORY.md (JSON), for a client to keep in
                                               context from the start of a conversation
   memory dream status [--dir <path>]        print what a client needs to decide whether to dream now (JSON):
-                                              the last dream, sessions since, days and imports waiting, a
-                                              dream running
-  memory dream begin [--json] [--dir <path>]
-                                            hold the dream and print the oldest waiting day, else the first
-                                              waiting import: a token, the instructions and the material
-                                              (--json: also the plan's JSON Schema, as one JSON object)
+                                              the last dream, sessions since, days waiting, a dream running
+  memory dream begin [--json] [--import <origin>/<id> [--file <f>]] [--dir <path>]
+                                            hold the dream and print the oldest waiting day: a token, the
+                                              instructions and the material (--json: also the plan's JSON
+                                              Schema, as one JSON object). --import dreams a document from
+                                              elsewhere instead (the file, else stdin) into dateless facts that
+                                              cite import:<origin>/<id>; the memory keeps no copy of it. The
+                                              same text dreamed before exits 4
   memory dream apply --token <t> [--plan <file>] [--dir <path>]
-                                            apply the plan for that day or import, JSON from the file or stdin; a
+                                            apply the plan for that day or document, JSON from the file or stdin; a
                                               refused plan changes nothing and the dream stays held (exit 3)
   memory dream abort --token <t> [--dir <path>]
-                                            give the dream up; its day or import stays waiting
+                                            give the dream up; its day stays waiting
 
-The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming turns past days of raw log and imported
-documents into facts. A client runs it with \`memory dream\` when it decides to, with its own model: begin,
-judge the day or document, apply, and again while any are waiting.`;
-var MODES = ["stdio", "http", "log", "import", "notes", "dream"];
+The memory folder defaults to $MEMORY_DIR, else ~/.memory. Dreaming turns past days of raw log, and documents
+the owner brings in, into facts. A client runs it with \`memory dream\` when it decides to, with its own model:
+begin, judge the day or document, apply, and again while days are waiting.`;
+var MODES = ["stdio", "http", "log", "notes", "dream"];
 var DREAM_STEPS = ["status", "begin", "apply", "abort"];
 async function main(argv) {
   const { values, positionals } = parseArgs({
@@ -39072,13 +39040,14 @@ async function main(argv) {
       token: { type: "string" },
       plan: { type: "string" },
       file: { type: "string" },
+      import: { type: "string" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" }
     }
   });
   const mode = positionals[0] ?? "stdio";
   const step = mode === "dream" ? positionals[1] : void 0;
-  const wrong = !MODES.includes(mode) || positionals.length > (mode === "dream" || mode === "import" ? 2 : 1) || mode === "import" && positionals.length !== 2 || mode === "dream" && !DREAM_STEPS.includes(step ?? "") || (step === "apply" || step === "abort") && !values.token;
+  const wrong = !MODES.includes(mode) || positionals.length > (mode === "dream" ? 2 : 1) || mode === "dream" && !DREAM_STEPS.includes(step ?? "") || (values.import !== void 0 || values.file !== void 0) && step !== "begin" || values.file !== void 0 && values.import === void 0 || (step === "apply" || step === "abort") && !values.token;
   if (values.help || wrong) {
     console.error(USAGE);
     process.exitCode = values.help ? 0 : 2;
@@ -39105,13 +39074,9 @@ async function main(argv) {
     appendConversation(memory, readFileSync4(0, "utf8"));
     return;
   }
-  if (mode === "import") {
-    const done = memory.importDocument(positionals[1] ?? "", readFileSync4(values.file ?? 0, "utf8"));
-    console.log(JSON.stringify(done));
-    return;
-  }
   if (mode === "dream") {
-    dream(memory, step ?? "", { token: values.token ?? "", plan: values.plan, json: values.json === true });
+    const document = values.import === void 0 ? void 0 : { name: values.import, text: readFileSync4(values.file ?? 0, "utf8") };
+    dream(memory, step ?? "", { token: values.token ?? "", plan: values.plan, json: values.json === true, document });
     return;
   }
   if (mode === "notes") {
@@ -39132,11 +39097,11 @@ async function main(argv) {
   const actual = typeof address === "object" && address ? address.port : port;
   console.error(`memory: http://127.0.0.1:${actual}/mcp, memory at ${dir}`);
 }
-function dream(memory, step, { token, plan: file2, json: json2 }) {
+function dream(memory, step, { token, plan: file2, json: json2, document }) {
   if (step === "status") {
     console.log(JSON.stringify(dreamStatus(memory), null, 2));
   } else if (step === "begin") {
-    const start = beginDream(memory);
+    const start = beginDream(memory, document);
     if (json2) {
       const { $schema: _, ...schema } = external_exports.toJSONSchema(Plan, { io: "input" });
       console.log(JSON.stringify({ ...start, schema }));
@@ -39198,5 +39163,5 @@ function appendConversation(memory, input2) {
 }
 main(process.argv.slice(2)).catch((error62) => {
   console.error(`memory: ${error62.message}`);
-  process.exitCode = error62 instanceof PlanRefused ? 3 : 1;
+  process.exitCode = error62 instanceof PlanRefused ? 3 : error62 instanceof AlreadyDreamed ? 4 : 1;
 });

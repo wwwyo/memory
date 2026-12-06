@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -197,17 +197,22 @@ test('local HTTP answers 413 to a body over the limit instead of dropping the co
   expect(res.status).toBe(413);
 });
 
-test('memory import keeps a document from a file or stdin under import/, once', () => {
+test('memory dream begin --import dreams a document from a file or stdin, once per text', () => {
   const dir = tempDir();
   const run = (args: string[], input?: string) =>
-    spawnSync(process.execPath, [MAIN, 'import', ...args, '--dir', dir], { input, encoding: 'utf8' });
-  const first = run(['wiki/me.md'], 'I like tea.\n');
-  expect(first.status).toBe(0);
-  expect(JSON.parse(first.stdout)).toEqual({ source: 'import:wiki/me.md', changed: true });
-  expect(readFileSync(join(dir, 'import/wiki/me.md'), 'utf8')).toBe('I like tea.\n');
-  const file = join(dir, 'page.md');
+    spawnSync(process.execPath, [MAIN, 'dream', ...args, '--dir', dir], { input, encoding: 'utf8' });
+  const begin = run(['begin', '--json', '--import', 'wiki/me.md'], 'I like tea.\n');
+  expect(begin.status).toBe(0);
+  const start = JSON.parse(begin.stdout);
+  expect(start).toMatchObject({ import: 'wiki/me.md' });
+  expect(start.material).toContain('## import:wiki/me.md\nI like tea.');
+  const plan = { add: [{ text: 'The owner likes tea.', kind: 'semantic', source: ['import:wiki/me.md'] }] };
+  expect(run(['apply', '--token', start.token], JSON.stringify(plan)).status).toBe(0);
+  expect(existsSync(join(dir, 'import'))).toBe(false);
+  const file = join(dir, '..', 'page.md');
   writeFileSync(file, 'I like tea.\n');
-  expect(JSON.parse(run(['wiki/me.md', '--file', file]).stdout).changed).toBe(false);
-  expect(run(['me.md'], 'x').status).toBe(1);
-  expect(run([], 'x').status).toBe(2);
+  expect(run(['begin', '--import', 'wiki/me.md', '--file', file]).status).toBe(4);
+  expect(run(['begin', '--import', 'me.md'], 'x').status).toBe(1);
+  expect(run(['status', '--import', 'wiki/me.md'], 'x').status).toBe(2);
+  expect(run(['begin', '--file', file]).status).toBe(2);
 });

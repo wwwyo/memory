@@ -263,13 +263,14 @@ test('hooks: a dream whose plan is refused twice is given up, and its day waits'
   expect(JSON.parse(status.stdout)).toMatchObject({ days_waiting: ['2020-01-01'], running: false });
 });
 
-test('hooks: a dream takes each imported document after the days, one at a time', () => {
+test('hooks: import dreams each file as a document, one at a time, and skips one dreamed before', () => {
   const root = tempDir();
   const dir = join(root, 'memory');
   mkdirSync(dir);
-  const memory = new Memory(dir, { git: false });
-  memory.importDocument('notes/a.md', 'I like tea.\n');
-  memory.importDocument('notes/b.md', 'I walk every morning.\n');
+  const pages = join(root, 'pages');
+  mkdirSync(join(pages, 'life'), { recursive: true });
+  writeFileSync(join(pages, 'a.md'), 'I like tea.\n');
+  writeFileSync(join(pages, 'life', 'b.md'), 'I walk every morning.\n');
   const fake = join(root, 'claude');
   writeFileSync(
     fake,
@@ -280,15 +281,23 @@ process.stdout.write(JSON.stringify({ is_error: false, structured_output: { add:
 `,
   );
   chmodSync(fake, 0o755);
-  const status = () =>
-    JSON.parse(spawnSync(process.execPath, [SERVER, 'dream', 'status', '--dir', dir], { encoding: 'utf8' }).stdout);
-  expect(status().imports_waiting).toEqual(['notes/a.md', 'notes/b.md']);
-  const result = spawnSync(process.execPath, [HOOK, 'dream'], {
+  const run = () =>
+    spawnSync(process.execPath, [HOOK, 'import', 'notes', 'a.md', './life/b.md'], {
+      cwd: pages,
+      encoding: 'utf8',
+      env: { ...process.env, MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAMING: '' },
+    });
+  const result = run();
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('dreamed import:notes/a.md: 1 added');
+  expect(result.stdout).toContain('dreamed import:notes/life/b.md: 1 added');
+  expect(readdirSync(join(dir, 'facts')).sort()).toEqual(['notes-001.md', 'notes-002.md']);
+  expect(existsSync(join(dir, 'import'))).toBe(false);
+  expect(run().stdout).toContain('import:notes/a.md was dreamed before with this text, skipped');
+  const missing = spawnSync(process.execPath, [HOOK, 'import', 'notes', 'none.md'], {
+    cwd: pages,
     encoding: 'utf8',
     env: { ...process.env, MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAMING: '' },
   });
-  expect(result.stdout).toContain('dreamed import:notes/a.md: 1 added');
-  expect(result.stdout).toContain('dreamed import:notes/b.md: 1 added');
-  expect(status().imports_waiting).toEqual([]);
-  expect(readdirSync(join(dir, 'facts')).sort()).toEqual(['notes-001.md', 'notes-002.md']);
+  expect(missing.status).toBe(1);
 });
