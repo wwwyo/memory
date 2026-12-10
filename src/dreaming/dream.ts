@@ -7,19 +7,21 @@
 //   3. judges the day and calls applyDream with the token and its plan, or abortDream to give up;
 //   4. goes back to 2 while days are waiting.
 //
-// Documents the owner imported (`memory import`) are dreamed the same way, one document per dream, after the days.
-// night.json keeps a hash of each document as it was dreamed, so a document given again with new text waits again.
+// Documents the owner brings in from elsewhere (a file or a folder, named by the client each time) are dreamed the
+// same way, one document per dream, and the memory keeps only the facts, not the documents. night.json keeps a hash
+// of each document as it was dreamed, so a document waits again only when its text changes.
 //
 // Today's log is still growing, so it waits for a later dream. night.json in the memory folder remembers the
 // last day done and when, written in the same lock and commit as that day's facts, so no day is dreamed twice
 // or skipped. Two dreams at once would judge the same day twice, so a dream holds .night, a file with its token,
 // from begin to apply or abort. A client that dies leaves it behind; after an hour it no longer counts.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync, linkSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dayOf } from '../memory/fact.ts';
 import { type Memory, MemoryError } from '../memory/memory.ts';
+import { type ImportSource, type SourceDocument, sourceDocuments } from './documents.ts';
 import { applyNight, type NightPlan, type NightResult } from './night.ts';
 import { checkImportPlan, checkSources, IMPORT_INSTRUCTIONS, INSTRUCTIONS, importMaterial, material } from './plan.ts';
 
@@ -41,8 +43,8 @@ export interface DreamStatus {
   sessions_since: number;
   /** Past days of raw log not dreamed yet, oldest first. */
   days_waiting: string[];
-  /** Imported documents not dreamed yet, or given again with new text since. */
-  imports_waiting: string[];
+  /** Documents of the source asked about that are new or changed since they were dreamed. */
+  documents_waiting?: string[];
   /** Whether another dream holds the memory now. */
   running: boolean;
 }
@@ -60,7 +62,6 @@ export type DayDone = Dreamed &
   NightResult & {
     /** Days still waiting after this one. */
     days_waiting: string[];
-    imports_waiting: string[];
   };
 
 interface State {
@@ -71,7 +72,7 @@ interface State {
 
 type Lock = Dreamed & { token: string; hash?: string };
 
-export function dreamStatus(memory: Memory): DreamStatus {
+export function dreamStatus(memory: Memory, source?: ImportSource): DreamStatus {
   const state = readState(memory);
   const since = state.at ?? firstEvent(memory);
   return {
@@ -80,22 +81,16 @@ export function dreamStatus(memory: Memory): DreamStatus {
     since: since ?? null,
     sessions_since: since === undefined ? 0 : sessionsSince(memory, since, state.at === undefined),
     days_waiting: daysToDream(memory),
-    imports_waiting: importsToDream(memory),
+    ...(source === undefined ? {} : { documents_waiting: documentsToDream(memory, source).map((doc) => doc.name) }),
     running: heldLock(memory) !== undefined,
   };
 }
 
-/** Hold the dream and hand out the oldest waiting day, or when no day waits, the first waiting document. */
-export function beginDream(memory: Memory): DreamStart {
-  const day = daysToDream(memory)[0];
-  const name = day === undefined ? importsToDream(memory)[0] : undefined;
-  if (day === undefined && name === undefined) {
-    throw new MemoryError('nothing to dream: no past day of raw log or imported document is waiting');
-  }
+/** Hold the dream and hand out the oldest waiting day, or with a source its first waiting document. */
+export function beginDream(memory: Memory, source?: ImportSource): DreamStart {
+  const document = source === undefined ? undefined : documentToDream(memory, source);
   const lock: Lock =
-    day !== undefined
-      ? { token: randomUUID(), day }
-      : { token: randomUUID(), import: name ?? '', hash: hashOf(memory.imported(name ?? '')) };
+    document === undefined ? dayLock(memory) : { token: randomUUID(), import: document.name, hash: document.hash };
   takeLock(memory, lock);
   try {
     return lock.day !== undefined
@@ -104,13 +99,31 @@ export function beginDream(memory: Memory): DreamStart {
           token: lock.token,
           import: lock.import,
           instructions: IMPORT_INSTRUCTIONS,
-          material: importMaterial(memory, lock.import),
+          material: importMaterial(memory, lock.import, document?.text ?? ''),
         };
   } catch (error) {
     // No token reached the client, so nobody could end this dream: let it go now.
     releaseLock(memory, lock.token);
     throw error;
   }
+}
+
+function dayLock(memory: Memory): Lock {
+  const day = daysToDream(memory)[0];
+  if (day === undefined) throw new MemoryError('nothing to dream: no past day of raw log is waiting');
+  return { token: randomUUID(), day };
+}
+
+function documentToDream(memory: Memory, source: ImportSource): SourceDocument {
+  const document = documentsToDream(memory, source)[0];
+  if (document === undefined) throw new MemoryError(`nothing to dream: every document in ${source.from} is dreamed`);
+  return document;
+}
+
+/** The source's documents that are new or whose text changed since they were dreamed. */
+export function documentsToDream(memory: Memory, source: ImportSource): SourceDocument[] {
+  const { imported } = readState(memory);
+  return sourceDocuments(source).filter((doc) => imported?.[doc.name] !== doc.hash);
 }
 
 /**
@@ -133,28 +146,23 @@ export function applyDream(memory: Memory, token: string, plan: NightPlan): DayD
     files: { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` },
   });
   releaseLock(memory, token);
-  return { day: lock.day, ...result, days_waiting: daysToDream(memory), imports_waiting: importsToDream(memory) };
+  return { day: lock.day, ...result, days_waiting: daysToDream(memory) };
 }
 
 function applyImport(memory: Memory, lock: Lock & { import: string }, plan: NightPlan): DayDone {
-  const now = memory.imports().includes(lock.import) ? hashOf(memory.imported(lock.import)) : undefined;
-  if (now !== lock.hash || !importsToDream(memory).includes(lock.import)) {
-    releaseLock(memory, lock.token);
-    throw new MemoryError(`${lock.import} changed or was dreamed since this dream began; begin again`);
-  }
   checkImportPlan(memory, lock.import, plan);
   const before = readState(memory);
   const state: State = {
     ...before,
     at: memory.now().toISOString(),
-    imported: { ...before.imported, [lock.import]: now ?? '' },
+    imported: { ...before.imported, [lock.import]: lock.hash ?? '' },
   };
   const result = applyNight(memory, plan, {
     imported: lock.import,
     files: { [STATE_FILE]: `${JSON.stringify(state, null, 2)}\n` },
   });
   releaseLock(memory, lock.token);
-  return { import: lock.import, ...result, days_waiting: daysToDream(memory), imports_waiting: importsToDream(memory) };
+  return { import: lock.import, ...result, days_waiting: daysToDream(memory) };
 }
 
 /** Give the dream up; its day or document stays waiting. */
@@ -168,16 +176,6 @@ export function daysToDream(memory: Memory): string[] {
   const { through } = readState(memory);
   const today = memory.today();
   return logDays(memory).filter((day) => day < today && (through === undefined || day > through));
-}
-
-/** Imported documents never dreamed, or whose text changed since they were. */
-export function importsToDream(memory: Memory): string[] {
-  const { imported = {} } = readState(memory);
-  return memory.imports().filter((name) => imported[name] !== hashOf(memory.imported(name)));
-}
-
-function hashOf(text: string): string {
-  return createHash('sha256').update(text).digest('hex');
 }
 
 function takeLock(memory: Memory, lock: Lock): void {

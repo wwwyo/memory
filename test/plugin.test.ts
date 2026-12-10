@@ -262,33 +262,3 @@ test('hooks: a dream whose plan is refused twice is given up, and its day waits'
   const status = spawnSync(process.execPath, [SERVER, 'dream', 'status', '--dir', dir], { encoding: 'utf8' });
   expect(JSON.parse(status.stdout)).toMatchObject({ days_waiting: ['2020-01-01'], running: false });
 });
-
-test('hooks: a dream takes each imported document after the days, one at a time', () => {
-  const root = tempDir();
-  const dir = join(root, 'memory');
-  mkdirSync(dir);
-  const memory = new Memory(dir, { git: false });
-  memory.importDocument('notes/a.md', 'I like tea.\n');
-  memory.importDocument('notes/b.md', 'I walk every morning.\n');
-  const fake = join(root, 'claude');
-  writeFileSync(
-    fake,
-    `#!${process.execPath}
-const input = require('node:fs').readFileSync(0, 'utf8');
-const name = /# Document: import:(\\S+)/.exec(input)[1];
-process.stdout.write(JSON.stringify({ is_error: false, structured_output: { add: [{ text: 'from ' + name, kind: 'semantic', source: ['import:' + name] }] } }));
-`,
-  );
-  chmodSync(fake, 0o755);
-  const status = () =>
-    JSON.parse(spawnSync(process.execPath, [SERVER, 'dream', 'status', '--dir', dir], { encoding: 'utf8' }).stdout);
-  expect(status().imports_waiting).toEqual(['notes/a.md', 'notes/b.md']);
-  const result = spawnSync(process.execPath, [HOOK, 'dream'], {
-    encoding: 'utf8',
-    env: { ...process.env, MEMORY_DIR: dir, MEMORY_CLAUDE: fake, MEMORY_DREAMING: '' },
-  });
-  expect(result.stdout).toContain('dreamed import:notes/a.md: 1 added');
-  expect(result.stdout).toContain('dreamed import:notes/b.md: 1 added');
-  expect(status().imports_waiting).toEqual([]);
-  expect(readdirSync(join(dir, 'facts')).sort()).toEqual(['notes-001.md', 'notes-002.md']);
-});

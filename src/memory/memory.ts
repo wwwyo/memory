@@ -4,13 +4,13 @@
 //               the one note always in context: a resource to load at the start, editable, at most 8,000 characters
 //   facts/      one fact per Markdown file, flat, each of one of three kinds (fact.ts)   written only by dreaming
 //   log/        the raw log, one JSON line per event per day   append-only, never changed
-//   import/     documents the owner brought in from elsewhere (`memory import`), one file each, as they were given
 //
 // The rules the memory keeps:
 // 1. Keep everything. The raw log is append-only and nothing is ever deleted.
 // 2. Forgetting is overwriting. A corrected fact is rewritten in place; Git keeps what it said before.
 // 3. Strength comes from FSRS (fsrs.ts). Unused facts are kept and only sink in the ranking.
-// 4. Every fact points back to the raw log lines it came from, or to the imported document (import:<origin>/<id>).
+// 4. Every fact points back to the raw log lines it came from, or to the document the owner imported
+//    (import:<origin>/<id>, which says where the document lives; the memory does not keep a copy).
 //    A fact from an imported document has no date, and what the owner says in conversation outweighs it.
 // 5. Facts stay in the language they were said in. Nothing is translated.
 // 6. Every fact is of one kind: semantic, episodic or procedural. No other kind is written, and there are no tags.
@@ -32,7 +32,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { dayOf, FACT_NAME, type Fact, factR, formatFact, parseFact, upgradeFact } from './fact.ts';
 import { globsAllow, parseRgArgs, type RgResult, rg } from './rg.ts';
 
@@ -47,10 +47,9 @@ export const noteLength = (text: string): number => [...text.replace(/\r?\n$/, '
 const READ_LIMIT = 2_000;
 /** A raw log file's path inside the folder. */
 export const LOG_FILE = /^log\/\d{4}-\d{2}-\d{2}\.jsonl$/;
-/** An imported document's name, <origin>/<id>: two or more plain segments, so it is also its path under import/. */
+/** An imported document's name, <origin>/<id>: two or more plain segments that say where the document lives. */
 export const IMPORT_NAME = /^[\p{L}\p{N}][\p{L}\p{N}._-]*(?:\/[\p{L}\p{N}][\p{L}\p{N}._-]*)+$/u;
 export const IMPORT_SOURCE = 'import:';
-const IMPORT_DIR = 'import';
 /** How long to wait for another process's write, and when a left-over lock counts as stale. */
 const LOCK_WAIT_MS = 10_000;
 const LOCK_STALE_MS = 30_000;
@@ -229,14 +228,13 @@ export class Memory {
     return rg([...facts, ...log], options);
   }
 
-  /** Lines of MEMORY.md, a fact, a raw log file or an imported document, numbered from 1. */
+  /** Lines of MEMORY.md, a fact or a raw log file, numbered from 1. */
   read(path: string, offset = 1, limit = READ_LIMIT): string {
     const clean = path.replace(/^\.\//, '');
     const allowed =
       (NOTES as readonly string[]).includes(clean) ||
       (/^facts\/[^/]+$/.test(clean) && FACT_NAME.test(clean.slice(6))) ||
-      LOG_FILE.test(clean) ||
-      (clean.startsWith(`${IMPORT_DIR}/`) && IMPORT_NAME.test(clean.slice(IMPORT_DIR.length + 1)));
+      LOG_FILE.test(clean);
     const full = join(this.dir, clean);
     if (!allowed || !existsSync(full) || !statSync(full).isFile()) {
       throw new MemoryError(`no such file in memory: ${path}`);
@@ -301,45 +299,6 @@ export class Memory {
       const lines = readFileSync(path, 'utf8').split('\n').length - 1;
       return `${file}#L${lines}`;
     });
-  }
-
-  /**
-   * Keep a document the owner brings in from elsewhere under import/<name>, as it was given. The same text again
-   * changes nothing; a new text replaces it (Git keeps the old one) and waits to be dreamed again.
-   */
-  importDocument(name: string, text: string): { source: string; changed: boolean } {
-    if (!IMPORT_NAME.test(name)) {
-      throw new MemoryError(`not an import name: ${JSON.stringify(name)}; give <origin>/<id>, e.g. "notes/cooking.md"`);
-    }
-    if (text.trim() === '') throw new MemoryError(`nothing to import for ${name}`);
-    const source = `${IMPORT_SOURCE}${name}`;
-    return this.locked(() => {
-      const path = join(this.dir, IMPORT_DIR, name);
-      const blocked = name
-        .split('/')
-        .map((_, i, parts) => join(this.dir, IMPORT_DIR, ...parts.slice(0, i + 1)))
-        .some((at, i, all) => existsSync(at) && statSync(at).isDirectory() === (i === all.length - 1));
-      if (blocked) throw new MemoryError(`cannot import ${name}: a document and a folder would share a name`);
-      if (existsSync(path) && readFileSync(path, 'utf8') === text) return { source, changed: false };
-      mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
-      this.write(`${IMPORT_DIR}/${name}`, text);
-      this.commit(`memory: import ${name}`, [`${IMPORT_DIR}/${name}`]);
-      return { source, changed: true };
-    });
-  }
-
-  imports(): string[] {
-    const root = join(this.dir, IMPORT_DIR);
-    if (!existsSync(root)) return [];
-    return readdirSync(root, { recursive: true, encoding: 'utf8' })
-      .map((path) => path.split(sep).join('/'))
-      .filter((name) => IMPORT_NAME.test(name) && !name.endsWith('.tmp') && statSync(join(root, name)).isFile())
-      .sort();
-  }
-
-  imported(name: string): string {
-    if (!IMPORT_NAME.test(name) || !this.imports().includes(name)) throw new MemoryError(`no such import: ${name}`);
-    return readFileSync(join(this.dir, IMPORT_DIR, name), 'utf8');
   }
 
   /**

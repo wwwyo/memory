@@ -17,7 +17,7 @@ export const SERVER_INSTRUCTIONS = [
   'Keep it in context from the start of each conversation; if it is not there, read it with read. Read it before searching.',
   'Search with rg, which takes ripgrep arguments and prints ripgrep output: facts (facts/, most-retrievable files first) and then the raw log of what was said (log/, newest day first). The path says which a line is: facts/<name>.md is a fact, log/<day>.jsonl is the raw log. Rephrase and search again as needed.',
   'Each fact is one kind, named in its head: semantic (what is true of the owner and those around them), episodic (what happened on a day) or procedural (how something is done). Facts have no tags; search for the names in their text.',
-  "Follow a fact's source with read when the exact words matter (log/<day>.jsonl#L<n> is a raw log line, import:<origin>/<id> the document at import/<origin>/<id>), and tell the owner where a fact came from.",
+  "Follow a fact's source with read when the exact words matter (log/<day>.jsonl#L<n> is a raw log line; import:<origin>/<id> names a document the owner brought in, kept outside the memory), and tell the owner where a fact came from.",
   'Do not write facts: they are written only by dreaming, and corrections are found in the conversation and applied then.',
   'When the owner asks you to remember something, append it to MEMORY.md with edit (old_string empty); dreaming turns it into a fact.',
 ].join(' ');
@@ -86,7 +86,7 @@ export function buildServer(memory: Memory): McpServer {
     {
       title: 'Read a memory file',
       description:
-        'Read MEMORY.md, a fact (facts/<name>.md), raw log lines (log/<YYYY-MM-DD>.jsonl) or an imported document (import/<origin>/<id>), the sources of facts. Lines come numbered from 1.',
+        'Read MEMORY.md, a fact (facts/<name>.md) or raw log lines (log/<YYYY-MM-DD>.jsonl), the sources of facts. Lines come numbered from 1.',
       inputSchema: {
         path: z
           .string()

@@ -121,12 +121,12 @@ function citedImport(cited: string, source: string): PlanRefused {
 }
 
 /** The imported document and the memory, as one plain text the client's model reads. */
-export function importMaterial(memory: Memory, name: string): string {
+export function importMaterial(memory: Memory, name: string, text: string): string {
   return [
     `# Document: ${IMPORT_SOURCE}${name}`,
     `## MEMORY.md\n${memory.note('MEMORY.md')}`,
     factsMaterial(memory.facts()),
-    `## ${IMPORT_SOURCE}${name}\n${memory.imported(name)}`,
+    `## ${IMPORT_SOURCE}${name}\n${text}`,
   ].join('\n\n');
 }
 

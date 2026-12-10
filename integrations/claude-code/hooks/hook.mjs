@@ -5,8 +5,7 @@
 //                  when it is due
 //   prompt         appends what the owner said to the raw log
 //   stop           appends the reply to the raw log, so dreaming can tell which facts a reply relied on
-//   dream          dreams every waiting day, then every waiting imported document, one at a time (what
-//                  session-start starts in the background)
+//   dream          dreams every waiting day, one at a time (what session-start starts in the background)
 //
 // A hook never stops the session: whatever goes wrong is written to stderr and the hook exits 0.
 //
@@ -99,13 +98,9 @@ function sessionStart() {
 
 /** Whether dreaming is due, from the memory's status: enough time and enough sessions since the last dream. */
 export function isDue(status, now, hours, sessions) {
-  if (status.running || waiting(status) === 0 || status.since === null) return false;
+  if (status.running || status.days_waiting.length === 0 || status.since === null) return false;
   if (now - Date.parse(status.since) < hours * 60 * 60 * 1000) return false;
   return status.sessions_since >= sessions;
-}
-
-function waiting(status) {
-  return status.days_waiting.length + (status.imports_waiting?.length ?? 0);
 }
 
 function number(name, fallback) {
@@ -135,7 +130,7 @@ function dreamIfDue(dir) {
 }
 
 /**
- * Dream every waiting day and imported document with the memory's CLI (`memory dream`). Claude Code headless judges each day, signed in
+ * Dream every waiting day with the memory's CLI (`memory dream`). Claude Code headless judges each day, signed in
  * the way it already is, so it runs on the owner's own subscription: no API key, no tools at all and none of the
  * owner's settings, plugins, hooks or MCP servers. It only reads the day and answers with a plan in the plan's JSON
  * Schema; the CLI checks and applies it. A refused plan is judged once more with the reason, then given up.
@@ -143,15 +138,14 @@ function dreamIfDue(dir) {
 export function dream() {
   for (const seen = new Set(); ; ) {
     const status = JSON.parse(memory(['dream', 'status']));
-    if (status.running || waiting(status) === 0) return;
+    if (status.running || status.days_waiting.length === 0) return;
     const start = JSON.parse(memory(['dream', 'begin', '--json']));
-    const item = start.day ?? `import:${start.import}`;
-    // A day or document that comes back after it was applied would loop for ever.
-    if (seen.has(item)) {
+    // A day that comes back after it was applied would loop for ever.
+    if (seen.has(start.day)) {
       memory(['dream', 'abort', '--token', start.token]);
-      throw new Error(`${item} is still waiting after it was dreamed`);
+      throw new Error(`${start.day} is still waiting after it was dreamed`);
     }
-    seen.add(item);
+    seen.add(start.day);
     try {
       let refused;
       for (let attempt = 0; ; attempt++) {
@@ -159,7 +153,7 @@ export function dream() {
         try {
           const done = JSON.parse(memory(['dream', 'apply', '--token', start.token], JSON.stringify(plan)));
           console.log(
-            `memory: dreamed ${item}: ${done.added.length} added, ${done.overwritten} overwritten, ${done.graded} graded`,
+            `memory: dreamed ${done.day}: ${done.added.length} added, ${done.overwritten} overwritten, ${done.graded} graded`,
           );
           break;
         } catch (error) {
@@ -176,7 +170,7 @@ export function dream() {
   }
 }
 
-/** One day's or document's plan from Claude Code headless: the instructions as its system prompt, the material on stdin. */
+/** One day's plan from Claude Code headless: the instructions as its system prompt, the material on stdin. */
 function judge(start, refused) {
   const env = { ...process.env, MEMORY_DREAMING: '1' };
   delete env.ANTHROPIC_API_KEY;
@@ -184,8 +178,8 @@ function judge(start, refused) {
   const prompt = [
     start.material,
     refused
-      ? `Your last plan for this ${start.day ? 'day' : 'document'} was refused:\n${refused}\nAnswer with a fixed plan.`
-      : `Answer with your plan for this ${start.day ? 'day' : 'document'}.`,
+      ? `Your last plan for this day was refused:\n${refused}\nAnswer with a fixed plan.`
+      : 'Answer with your plan for this day.',
   ].join('\n\n');
   const result = spawnSync(
     process.env.MEMORY_CLAUDE || 'claude',
